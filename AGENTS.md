@@ -34,4 +34,14 @@ use the editor.
 - Use logical Tailwind utilities (ms/me/ps/pe/start/end, border-s/e) instead of left/right. Why: layout must mirror for RTL.
 - Sidebar items come from src/config/navigation.ts; each entry needs a matching route file. Why: single nav source to extend.
 - Backend calls go through src/lib/api (apiRequest + api endpoints), base URL from VITE_API_BASE_URL. Why: the backend is an independent API.
-- No mock data, fake metrics or AI/auth/db yet. Why: foundation only, per product owner.
+- No mock data or fake metrics. Build real, traceable analysis; do not add AI calls, auth, or a database without a justified product phase and authorization.
+
+## The Analyst AI
+- Product: IMP's independent bilingual analytical workspace for reliable data understanding, deterministic computation, evidence-based insight, Excel and future Power BI guidance. Preserve the existing Lovable/GitHub integration and original branding.
+- New session: read `docs/PROGRESS.md` and `docs/NEXT_STEPS.md`, then only task-relevant docs and code. Update these files at meaningful milestones.
+- Select relevant local skills and connected tools by task; inspect unfamiliar instructions. Use the existing Fast Execution skill's narrow search and risk-based verification. Never weaken numerical accuracy, security, accessibility, or essential tests for speed.
+- Treat uploaded data as private and untrusted. Bound file size and parsing, keep secrets server-side, prevent path traversal and arbitrary code execution, and do not send datasets to AI providers by default. The unauthenticated local MVP must not be deployed publicly.
+- Ground every analytical output in actual data and explicit calculations. State filters, methods, units, missing-value handling, and limits. Distinguish computed facts from interpretation; never infer causation from correlation.
+- Maintain responsive layouts from 320px, keyboard access, and English/Arabic parity. Use the existing i18n system and logical CSS utilities for RTL.
+- Verify proportionally: FAST for copy/style, STANDARD for UI/API behavior, CRITICAL for parsing, calculations, security, and data persistence. Use deterministic fixtures and focused tests for critical paths.
+- Preserve user changes and published Git history. Commit stable verified milestones locally; do not push or deploy without authorization. See `docs/PRODUCT_SPEC.md`, `docs/ARCHITECTURE.md`, `docs/QUALITY_STANDARDS.md`, and `docs/DECISIONS.md` for detailed constraints.

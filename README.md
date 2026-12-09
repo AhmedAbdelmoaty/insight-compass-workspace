@@ -1,54 +1,25 @@
-# Insight Compass Workspace
+# The Analyst AI
 
-Create a minimal, clean, and extensible foundation for a new independent SaaS product called The Analyst AI.
+The Analyst AI is IMP's bilingual analytical workspace. Its current local MVP accepts real CSV and XLSX files, profiles sheets and data quality, and calculates grouped counts, sums, and means with a chart and source-row context. It preserves the original upload. AI messaging is explicitly unavailable until an approved provider is connected.
 
-The product will become an intelligent AI-powered data analysis workspace for Excel, Power BI, business analytics, and analytical thinking.
-
-For now, build only the initial frontend foundation.
-
-Design requirements:
-
-Modern, premium, professional SaaS interface.
-
-Primary brand color: #A61E25.
-
-Clean white and light-gray backgrounds.
-
-Poppins font for English and Cairo font for Arabic.
-
-Fully responsive across desktop, tablet, and mobile.
-
-English and Arabic language support with proper LTR and RTL layouts.
-
-Original, intuitive, accessible, and minimal UI/UX.
-
-Initial interface:
-
-Collapsible navigation sidebar.
-
-Main workspace with a simple welcome message.
-
-File upload area for Excel and CSV.
-
-AI chat input.
-
-Navigation items: Workspace, Datasets, AI Analyst, Insights, Dashboards, Excel, Power BI, and Settings.
-
-Technical requirements:
-
-Use React, TypeScript, Tailwind CSS, and reusable UI components.
-
-Keep the architecture clean, modular, and easy to extend through external development.
-
-Prepare the frontend for future integration with an independent backend API.
-
-Do not implement AI integrations, authentication, databases, payment systems, or actual data analysis functionality yet.
-
-Do not generate fake analysis results or mock business metrics.
-
-Focus only on creating a polished, lightweight project foundation ready for GitHub synchronization and further development using Codex.
+The frontend uses TanStack Start, React, TypeScript, Tailwind, and Recharts; the local analysis API uses FastAPI and pandas. Start with [current progress](docs/PROGRESS.md), [architecture](docs/ARCHITECTURE.md), and [next steps](docs/NEXT_STEPS.md). The product keeps independent branding and the existing GitHub/Lovable integration.
 
 This project was built with [Lovable](https://lovable.dev).
+
+## Local data analysis development
+
+The dataset API is a **local, single-user development service**. Do not expose it publicly; it has no authentication or tenant isolation. From the repository root, start each process in a separate PowerShell terminal:
+
+```powershell
+& .\backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+```
+
+```powershell
+Copy-Item .env.example .env.local
+# Then follow the two-process startup instructions above.
+```
+
+Open the local Vite URL, upload a UTF-8 CSV or XLSX file (up to 10 MB), and use **Datasets** to inspect sheets, quality, preview, and grouped analysis. Originals are stored under `backend/.data` and can be downloaded from the dataset page. Dataset IDs are retained only in this browser tab's session storage. No AI provider is connected. See [architecture](docs/ARCHITECTURE.md), [quality standards](docs/QUALITY_STANDARDS.md), and [current progress](docs/PROGRESS.md).
 
 ## Build with Lovable
 
@@ -60,11 +31,11 @@ Continue developing this project in the [Lovable editor](https://lovable.dev/pro
 
 ## Development
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+Prefer working locally? Install [Bun](https://bun.sh/docs/installation) and Node.js. The repository uses `bun.lock`.
 
 ```sh
 git clone <this-repository-url>
 cd <repository-name>
-npm i
-npm run dev
+bun install --frozen-lockfile
+bun run dev
 ```

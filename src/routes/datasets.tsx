@@ -1,15 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Database } from "lucide-react";
-import { useI18n } from "@/i18n/I18nProvider";
-import { ComingSoon } from "@/components/workspace/ComingSoon";
+import { DatasetWorkbench } from "@/components/workspace/DatasetWorkbench";
 
 export const Route = createFileRoute("/datasets")({
   head: () => ({
     meta: [
       { title: "Datasets — The Analyst AI" },
-      { name: "description", content: "Datasets in The Analyst AI, the AI data analysis workspace." },
+      {
+        name: "description",
+        content: "Datasets in The Analyst AI, the AI data analysis workspace.",
+      },
       { property: "og:title", content: "Datasets — The Analyst AI" },
-      { property: "og:description", content: "Datasets in The Analyst AI, the AI data analysis workspace." },
+      {
+        property: "og:description",
+        content: "Datasets in The Analyst AI, the AI data analysis workspace.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -18,6 +22,5 @@ export const Route = createFileRoute("/datasets")({
 });
 
 function Page() {
-  const { t } = useI18n();
-  return <ComingSoon title={t.nav.datasets} icon={Database} />;
+  return <DatasetWorkbench />;
 }

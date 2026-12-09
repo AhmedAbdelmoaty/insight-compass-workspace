@@ -1,0 +1,5 @@
+# Research sources
+
+The setup inventory and license notes live in `SETUP_REPORT.md` and `D:\Projects_research\reference-repos\README.md` / `D:\Projects_research\sample-datasets\README.md`. The latter are outside the application repository. No reference source is copied into the product.
+
+Core guidance: [Microsoft Power BI modeling](https://learn.microsoft.com/en-us/power-bi/guidance/star-schema), [SQLBI DAX context](https://www.sqlbi.com/articles/row-context-and-filter-context-in-dax/), [NIST GenAI risk profile](https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence), [pandas I/O](https://pandas.pydata.org/docs/user_guide/io.html), and [DuckDB CSV](https://duckdb.org/docs/stable/data/csv/overview). Reference systems: [Data Formulator](https://github.com/microsoft/data-formulator), [PandasAI](https://github.com/Sinaptik-AI/pandas-ai), [LIDA](https://github.com/microsoft/lida), [SpreadsheetBench](https://github.com/EnvCommons/SpreadsheetBench). Recheck current terms before redistributing data or code.

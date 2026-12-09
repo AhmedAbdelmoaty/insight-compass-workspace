@@ -1,12 +1,14 @@
 /**
- * Thin HTTP client for the future independent backend API.
- * Set VITE_API_BASE_URL (e.g. https://api.example.com) to point the app at it.
- * No endpoints are called yet.
+ * HTTP client for the independent local backend API.
+ * Set VITE_API_BASE_URL to its origin; never place credentials here.
  */
 export const API_BASE_URL: string = import.meta.env["VITE_API_BASE_URL"] ?? "";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -16,8 +18,15 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   const isForm = init.body instanceof FormData;
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: { Accept: "application/json", ...(isForm ? {} : { "Content-Type": "application/json" }), ...init.headers },
+    headers: {
+      Accept: "application/json",
+      ...(init.body && !isForm ? { "Content-Type": "application/json" } : {}),
+      ...init.headers,
+    },
   });
-  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null);
+    throw new ApiError(res.status, detail?.detail ?? res.statusText);
+  }
   return (await res.json()) as T;
 }

@@ -2,7 +2,7 @@ import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUp, Sparkles } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 
-/** Chat input only. Wire `onSubmit` to api.sendChatMessage once the backend exists. */
+/** AI messaging remains unavailable until a provider and safe tools are connected. */
 export function ChatComposer({ onSubmit }: { onSubmit?: (message: string) => void }) {
   const { t } = useI18n();
   const id = useId();
@@ -11,16 +11,22 @@ export function ChatComposer({ onSubmit }: { onSubmit?: (message: string) => voi
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     const msg = value.trim();
-    if (!msg) return;
+    if (!msg || !onSubmit) return;
     onSubmit?.(msg);
     setValue("");
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      submit();
+    }
   };
 
   return (
-    <form onSubmit={submit} className="rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-6">
+    <form
+      onSubmit={submit}
+      className="rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-6"
+    >
       <label htmlFor={id} className="mb-3 flex items-center gap-2 text-base font-semibold">
         <Sparkles className="size-4 text-primary" aria-hidden />
         {t.chat.label}
@@ -35,7 +41,12 @@ export function ChatComposer({ onSubmit }: { onSubmit?: (message: string) => voi
           placeholder={t.chat.placeholder}
           className="max-h-40 min-h-12 flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-hidden placeholder:text-muted-foreground"
         />
-        <button type="submit" disabled={!value.trim()} aria-label={t.chat.send} className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground transition hover:bg-primary/90 disabled:opacity-40">
+        <button
+          type="submit"
+          disabled={!onSubmit || !value.trim()}
+          aria-label={t.chat.send}
+          className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground transition hover:bg-primary/90 disabled:opacity-40"
+        >
           <ArrowUp className="size-4" aria-hidden />
         </button>
       </div>

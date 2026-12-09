@@ -1,0 +1,7 @@
+# Architecture
+
+- Frontend: existing TanStack Start/React/TypeScript/Tailwind app. `src/config/navigation.ts` owns routes; `src/i18n/translations.ts` owns bilingual UI copy. `src/lib/api` is the sole backend transport boundary. Recharts renders computed series.
+- Backend: independent FastAPI process in `backend/app`. `POST /datasets` stores and profiles a CSV/XLSX file; `GET /datasets/{id}` selects a sheet and returns its profile; `GET /datasets/{id}/original` downloads the original; `POST /datasets/{id}/analyze` calculates a validated grouped count, sum, or mean. Originals and metadata live under generated UUIDs in ignored `backend/.data`. There is no database.
+- Trust boundary: browser input and uploaded files are untrusted. The backend enforces file size, format, archive expansion, row/column limits, and operation allowlists. No unrestricted Python, SQL, macros, or workbook formulas run. API errors should be actionable without exposing file contents or internals.
+- AI boundary: `backend/app/ai_provider.py` defines a provider protocol over computed evidence, without a configured model or API route. A later implementation must use an approved server-side provider through Lovable's gateway and avoid sending full private datasets.
+- Deployment boundary: local single-user development only until auth, per-user isolation, rate limits, retention, and security review exist. Keep `LOVABLE_API_KEY` and other secrets out of browser code; any later model calls must respect Lovable's gateway rule.

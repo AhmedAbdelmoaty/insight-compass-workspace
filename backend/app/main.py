@@ -1,0 +1,336 @@
+"""Local single-user dataset API. Do not expose publicly without auth and isolation."""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import numbers
+import os
+import re
+import shutil
+import uuid
+import zipfile
+from datetime import date, datetime
+from pathlib import Path
+from typing import Annotated, Literal
+
+import pandas as pd
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
+from pydantic import BaseModel
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+STORE_ROOT = Path(os.environ.get("ANALYST_DATA_DIR", Path(__file__).resolve().parents[1] / ".data"))
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_ROWS = 50_000
+MAX_COLUMNS = 100
+MAX_CELLS = 1_000_000
+PREVIEW_ROWS = 10
+MAX_GROUPS = 10
+ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ].*)?$")
+
+app = FastAPI(title="The Analyst AI local API", version="0.1.0")
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"^http://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
+
+
+class AnalysisRequest(BaseModel):
+    sheet: str | None = None
+    group_by: str
+    operation: Literal["count", "sum", "mean"]
+    metric: str | None = None
+
+
+def _dataset_dir(dataset_id: str) -> Path:
+    try:
+        safe_id = str(uuid.UUID(dataset_id))
+    except ValueError as exc:
+        raise HTTPException(404, "Dataset not found") from exc
+    path = STORE_ROOT / safe_id
+    if not (path / "meta.json").is_file():
+        raise HTTPException(404, "Dataset not found")
+    return path
+
+
+def _metadata(dataset_id: str) -> tuple[Path, dict]:
+    path = _dataset_dir(dataset_id)
+    return path, json.loads((path / "meta.json").read_text(encoding="utf-8"))
+
+
+def _validate_xlsx(path: Path) -> list[str]:
+    try:
+        with zipfile.ZipFile(path) as archive:
+            files = archive.infolist()
+            if len(files) > 2_000 or sum(item.file_size for item in files) > MAX_UNCOMPRESSED_BYTES:
+                raise ValueError("Workbook is too large after decompression")
+            if any(item.flag_bits & 1 for item in files):
+                raise ValueError("Encrypted workbooks are not supported")
+            if any(item.file_size > max(item.compress_size, 1) * 500 for item in files):
+                raise ValueError("Workbook compression ratio exceeds the safety limit")
+            if "[Content_Types].xml" not in archive.namelist():
+                raise ValueError("This is not an XLSX workbook")
+        book = load_workbook(path, read_only=True, data_only=True, keep_links=False)
+        try:
+            if not book.sheetnames:
+                raise ValueError("Workbook has no sheets")
+            return book.sheetnames
+        finally:
+            book.close()
+    except (zipfile.BadZipFile, InvalidFileException, KeyError, OSError) as exc:
+        raise ValueError("Invalid XLSX workbook") from exc
+
+
+def _rows_to_frame(rows: list[list[object]]) -> pd.DataFrame:
+    if not rows:
+        raise ValueError("The selected sheet has no header row")
+    headers = [str(value).strip() if value is not None else "" for value in rows[0]]
+    while headers and not headers[-1]:
+        headers.pop()
+    if not headers or len(headers) > MAX_COLUMNS or not any(headers):
+        raise ValueError("Use 1–100 column headers")
+    existing = [header for header in headers if header]
+    if len(existing) != len(set(existing)):
+        raise ValueError("Column headers must be unique")
+    unnamed: list[str] = []
+    for index, header in enumerate(headers):
+        if header:
+            continue
+        base = f"Unnamed {index + 1}"
+        alias = base
+        suffix = 2
+        while alias in headers:
+            alias = f"{base} ({suffix})"
+            suffix += 1
+        headers[index] = alias
+        unnamed.append(alias)
+    width = len(headers)
+    values: list[list[object]] = []
+    for row in rows[1:]:
+        if any(value not in (None, "") for value in row[width:]):
+            raise ValueError("Data extends beyond the header columns")
+        trimmed = list(row[:width]) + [None] * max(0, width - len(row))
+        values.append(trimmed)
+        if len(values) > MAX_ROWS or len(values) * width > MAX_CELLS:
+            raise ValueError("Dataset exceeds the row or cell limit")
+    # Remove only trailing empty spreadsheet rows; preserve blank rows within data.
+    while values and all(value in (None, "") for value in values[-1]):
+        values.pop()
+    frame = pd.DataFrame(values, columns=headers)
+    frame.attrs["unnamed_headers"] = unnamed
+    for column in frame.columns:
+        series = frame[column].map(lambda value: None if value is None or str(value).strip() == "" else value)
+        nonempty = series.dropna()
+        if nonempty.empty:
+            frame[column] = series
+            continue
+        if nonempty.map(lambda value: isinstance(value, (date, datetime))).all():
+            frame[column] = pd.to_datetime(series, errors="coerce")
+            continue
+        if nonempty.map(lambda value: isinstance(value, str) and bool(ISO_DATE.match(value))).all():
+            parsed = pd.to_datetime(nonempty, errors="coerce")
+            if parsed.notna().all():
+                frame[column] = pd.to_datetime(series, errors="coerce")
+                continue
+        if nonempty.map(lambda value: isinstance(value, str) and bool(re.match(r"^[+-]?0\d", value))).any():
+            frame[column] = series
+            continue
+        numeric = pd.to_numeric(nonempty, errors="coerce")
+        if numeric.notna().all():
+            if not numeric.map(math.isfinite).all():
+                raise ValueError("Non-finite numeric values are not supported")
+            frame[column] = pd.to_numeric(series, errors="coerce")
+        else:
+            frame[column] = series
+    return frame
+
+
+def _load_frame(path: Path, meta: dict, sheet: str | None) -> tuple[pd.DataFrame, str | None]:
+    if meta["format"] == "csv":
+        if sheet:
+            raise ValueError("CSV files do not have sheets")
+        try:
+            with (path / "original.csv").open("r", encoding="utf-8-sig", newline="") as source:
+                rows = []
+                for row in csv.reader(source):
+                    rows.append(row)
+                    if len(rows) > MAX_ROWS + 2 or len(rows) * max(len(row), 1) > MAX_CELLS:
+                        raise ValueError("Dataset exceeds the row or cell limit")
+        except (UnicodeError, csv.Error) as exc:
+            raise ValueError("CSV must be valid UTF-8 text") from exc
+        return _rows_to_frame(rows), None
+    chosen = sheet or meta["sheets"][0]
+    if chosen not in meta["sheets"]:
+        raise ValueError("Sheet not found in workbook")
+    book = load_workbook(path / "original.xlsx", read_only=True, data_only=True, keep_links=False)
+    try:
+        ws = book[chosen]
+        if ws.max_row > MAX_ROWS + 2 or ws.max_column > MAX_COLUMNS:
+            raise ValueError("Dataset exceeds the row or column limit")
+        rows: list[list[object]] = []
+        for row in ws.iter_rows(values_only=True):
+            rows.append(list(row))
+            if len(rows) * max(len(row), 1) > MAX_CELLS:
+                raise ValueError("Dataset exceeds the cell limit")
+        return _rows_to_frame(rows), chosen
+    finally:
+        book.close()
+
+
+def _value(value: object) -> str | float | int | None:
+    if pd.isna(value):
+        return None
+    if isinstance(value, pd.Timestamp):
+        return value.isoformat()
+    if isinstance(value, numbers.Integral):
+        return int(value)
+    if isinstance(value, numbers.Real):
+        if not math.isfinite(value):
+            raise HTTPException(422, "Calculation exceeds the supported numerical range")
+        return float(value)
+    return str(value)
+
+
+def _profile(dataset_id: str, name: str, sheets: list[str], frame: pd.DataFrame, sheet: str | None) -> dict:
+    columns = []
+    warnings = [{"kind": "unnamed_header", "column": name, "count": 1} for name in frame.attrs.get("unnamed_headers", [])]
+    for column in frame.columns:
+        values = frame[column]
+        is_number = pd.api.types.is_numeric_dtype(values)
+        kind = "number" if is_number else "date" if pd.api.types.is_datetime64_any_dtype(values) else "text"
+        nonempty = values.dropna()
+        mixed_count = 0
+        if kind == "text" and not nonempty.empty:
+            numeric = pd.to_numeric(nonempty, errors="coerce")
+            if 0 < numeric.notna().sum() < len(nonempty):
+                mixed_count = int(min(numeric.notna().sum(), numeric.isna().sum()))
+                warnings.append({"kind": "mixed_types", "column": column, "count": mixed_count})
+        columns.append({
+            "name": column,
+            "type": kind,
+            "missing_count": int(values.isna().sum()),
+            "unique_count": int(values.nunique(dropna=True)),
+            "min": _value(values.min()) if is_number and not nonempty.empty else None,
+            "max": _value(values.max()) if is_number and not nonempty.empty else None,
+            "mean": _value(values.mean()) if is_number and not nonempty.empty else None,
+        })
+    missing_cells = int(frame.isna().sum().sum())
+    duplicate_rows = int(frame.duplicated().sum())
+    if missing_cells:
+        warnings.append({"kind": "missing", "count": missing_cells})
+    if duplicate_rows:
+        warnings.append({"kind": "duplicate", "count": duplicate_rows})
+    return {
+        "id": dataset_id,
+        "name": name,
+        "sheets": sheets,
+        "sheet": sheet,
+        "row_count": len(frame),
+        "column_count": len(frame.columns),
+        "missing_cells": missing_cells,
+        "duplicate_rows": duplicate_rows,
+        "columns": columns,
+        "warnings": warnings,
+        "preview": [[_value(value) for value in row] for row in frame.head(PREVIEW_ROWS).itertuples(index=False, name=None)],
+    }
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.post("/datasets", status_code=201)
+async def upload_dataset(file: Annotated[UploadFile, File()]) -> dict:
+    name = "".join(char for char in Path(file.filename or "").name if char.isprintable())[:180]
+    suffix = Path(name).suffix.lower()
+    if suffix not in {".csv", ".xlsx"}:
+        raise HTTPException(415, "Only CSV and XLSX files are supported")
+    dataset_id = str(uuid.uuid4())
+    path = STORE_ROOT / dataset_id
+    path.mkdir(parents=True, exist_ok=False)
+    target = path / f"original{suffix}"
+    try:
+        size = 0
+        with target.open("wb") as output:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, "File exceeds the 10 MB limit")
+                output.write(chunk)
+        if not size:
+            raise ValueError("File is empty")
+        sheets = _validate_xlsx(target) if suffix == ".xlsx" else []
+        meta = {"name": name, "format": suffix[1:], "sheets": sheets}
+        frame, sheet = _load_frame(path, meta, None)
+        (path / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        return _profile(dataset_id, name, sheets, frame, sheet)
+    except (ValueError, UnicodeError, csv.Error) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        await file.close()
+        if not (path / "meta.json").exists():
+            shutil.rmtree(path, ignore_errors=True)
+
+
+@app.get("/datasets/{dataset_id}")
+def get_dataset(dataset_id: str, sheet: str | None = Query(default=None)) -> dict:
+    path, meta = _metadata(dataset_id)
+    try:
+        frame, chosen = _load_frame(path, meta, sheet)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return _profile(dataset_id, meta["name"], meta["sheets"], frame, chosen)
+
+
+@app.get("/datasets/{dataset_id}/original")
+def download_original(dataset_id: str) -> FileResponse:
+    path, meta = _metadata(dataset_id)
+    return FileResponse(path / f"original.{meta['format']}", filename=meta["name"])
+
+
+@app.post("/datasets/{dataset_id}/analyze")
+def analyze_dataset(dataset_id: str, request: AnalysisRequest) -> dict:
+    path, meta = _metadata(dataset_id)
+    try:
+        frame, sheet = _load_frame(path, meta, request.sheet)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if request.group_by not in frame.columns:
+        raise HTTPException(422, "Group column not found")
+    if request.operation != "count":
+        if request.metric not in frame.columns or not pd.api.types.is_numeric_dtype(frame[request.metric]):
+            raise HTTPException(422, "Choose a numeric metric column")
+        if request.metric == request.group_by:
+            raise HTTPException(422, "Metric and group columns must differ")
+    grouped = frame.groupby(request.group_by, dropna=False, sort=False)
+    if request.operation == "count":
+        series = grouped.size()
+    elif request.operation == "sum":
+        series = grouped[request.metric].sum(min_count=1)
+    else:
+        series = grouped[request.metric].mean()
+    series = series.dropna().sort_values(ascending=False)
+    top = series.head(MAX_GROUPS)
+    rows = [{"group": "(missing)" if pd.isna(group) else str(group), "value": _value(value)} for group, value in top.items()]
+    return {
+        "dataset_id": dataset_id,
+        "sheet": sheet,
+        "group_by": request.group_by,
+        "metric": request.metric if request.operation != "count" else None,
+        "operation": request.operation,
+        "rows": rows,
+        "total_groups": len(series),
+        "truncated": len(series) > MAX_GROUPS,
+        "source_rows": len(frame),
+        "used_rows": int(frame[request.metric].notna().sum()) if request.operation != "count" else len(frame),
+    }
