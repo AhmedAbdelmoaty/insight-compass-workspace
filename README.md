@@ -16,7 +16,7 @@ The dataset API is a **local, single-user development service**. Do not expose i
 
 ```powershell
 Copy-Item .env.example .env.local
-# Then follow the two-process startup instructions above.
+bun run dev
 ```
 
 Open the local Vite URL, upload a UTF-8 CSV or XLSX file (up to 10 MB), and use **Datasets** to inspect sheets, quality, preview, and grouped analysis. Originals are stored under `backend/.data` and can be downloaded from the dataset page. Dataset IDs are retained only in this browser tab's session storage. No AI provider is connected. See [architecture](docs/ARCHITECTURE.md), [quality standards](docs/QUALITY_STANDARDS.md), and [current progress](docs/PROGRESS.md).
