@@ -28,3 +28,10 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- UI strings live in src/i18n/translations.ts (en + ar, same keys); components read them via useI18n(). Why: one place for bilingual copy.
+- Use logical Tailwind utilities (ms/me/ps/pe/start/end, border-s/e) instead of left/right. Why: layout must mirror for RTL.
+- Sidebar items come from src/config/navigation.ts; each entry needs a matching route file. Why: single nav source to extend.
+- Backend calls go through src/lib/api (apiRequest + api endpoints), base URL from VITE_API_BASE_URL. Why: the backend is an independent API.
+- No mock data, fake metrics or AI/auth/db yet. Why: foundation only, per product owner.

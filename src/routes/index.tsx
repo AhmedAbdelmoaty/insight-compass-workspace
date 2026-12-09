@@ -1,23 +1,32 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useI18n } from "@/i18n/I18nProvider";
+import { PageHeader } from "@/components/workspace/PageHeader";
+import { FileDropzone } from "@/components/workspace/FileDropzone";
+import { ChatComposer } from "@/components/workspace/ChatComposer";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  component: Index,
+  head: () => ({
+    meta: [
+      { title: "Workspace — The Analyst AI" },
+      { name: "description", content: "Your AI-powered workspace for Excel, Power BI and business data analysis." },
+      { property: "og:title", content: "Workspace — The Analyst AI" },
+      { property: "og:description", content: "Your AI-powered workspace for Excel, Power BI and business data analysis." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: Workspace,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+function Workspace() {
+  const { t } = useI18n();
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <div className="mx-auto w-full max-w-5xl space-y-8 px-4 py-8 sm:px-8 sm:py-12">
+      <PageHeader eyebrow={t.workspace.eyebrow} title={t.workspace.title} subtitle={t.workspace.subtitle} />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <FileDropzone />
+        <ChatComposer />
+      </div>
     </div>
   );
 }

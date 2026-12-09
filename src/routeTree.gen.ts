@@ -10,33 +10,128 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AiAnalystRouteImport } from './routes/ai-analyst'
+import { Route as DashboardsRouteImport } from './routes/dashboards'
+import { Route as DatasetsRouteImport } from './routes/datasets'
+import { Route as ExcelRouteImport } from './routes/excel'
+import { Route as InsightsRouteImport } from './routes/insights'
+import { Route as PowerBiRouteImport } from './routes/power-bi'
+import { Route as SettingsRouteImport } from './routes/settings'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AiAnalystRoute = AiAnalystRouteImport.update({
+  id: '/ai-analyst',
+  path: '/ai-analyst',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DashboardsRoute = DashboardsRouteImport.update({
+  id: '/dashboards',
+  path: '/dashboards',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DatasetsRoute = DatasetsRouteImport.update({
+  id: '/datasets',
+  path: '/datasets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExcelRoute = ExcelRouteImport.update({
+  id: '/excel',
+  path: '/excel',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InsightsRoute = InsightsRouteImport.update({
+  id: '/insights',
+  path: '/insights',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PowerBiRoute = PowerBiRouteImport.update({
+  id: '/power-bi',
+  path: '/power-bi',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/ai-analyst': typeof AiAnalystRoute
+  '/dashboards': typeof DashboardsRoute
+  '/datasets': typeof DatasetsRoute
+  '/excel': typeof ExcelRoute
+  '/insights': typeof InsightsRoute
+  '/power-bi': typeof PowerBiRoute
+  '/settings': typeof SettingsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/ai-analyst': typeof AiAnalystRoute
+  '/dashboards': typeof DashboardsRoute
+  '/datasets': typeof DatasetsRoute
+  '/excel': typeof ExcelRoute
+  '/insights': typeof InsightsRoute
+  '/power-bi': typeof PowerBiRoute
+  '/settings': typeof SettingsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/ai-analyst': typeof AiAnalystRoute
+  '/dashboards': typeof DashboardsRoute
+  '/datasets': typeof DatasetsRoute
+  '/excel': typeof ExcelRoute
+  '/insights': typeof InsightsRoute
+  '/power-bi': typeof PowerBiRoute
+  '/settings': typeof SettingsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/ai-analyst'
+    | '/dashboards'
+    | '/datasets'
+    | '/excel'
+    | '/insights'
+    | '/power-bi'
+    | '/settings'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/ai-analyst'
+    | '/dashboards'
+    | '/datasets'
+    | '/excel'
+    | '/insights'
+    | '/power-bi'
+    | '/settings'
+  id:
+    | '__root__'
+    | '/'
+    | '/ai-analyst'
+    | '/dashboards'
+    | '/datasets'
+    | '/excel'
+    | '/insights'
+    | '/power-bi'
+    | '/settings'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AiAnalystRoute: typeof AiAnalystRoute
+  DashboardsRoute: typeof DashboardsRoute
+  DatasetsRoute: typeof DatasetsRoute
+  ExcelRoute: typeof ExcelRoute
+  InsightsRoute: typeof InsightsRoute
+  PowerBiRoute: typeof PowerBiRoute
+  SettingsRoute: typeof SettingsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +143,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ai-analyst': {
+      id: '/ai-analyst'
+      path: '/ai-analyst'
+      fullPath: '/ai-analyst'
+      preLoaderRoute: typeof AiAnalystRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dashboards': {
+      id: '/dashboards'
+      path: '/dashboards'
+      fullPath: '/dashboards'
+      preLoaderRoute: typeof DashboardsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/datasets': {
+      id: '/datasets'
+      path: '/datasets'
+      fullPath: '/datasets'
+      preLoaderRoute: typeof DatasetsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/excel': {
+      id: '/excel'
+      path: '/excel'
+      fullPath: '/excel'
+      preLoaderRoute: typeof ExcelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/insights': {
+      id: '/insights'
+      path: '/insights'
+      fullPath: '/insights'
+      preLoaderRoute: typeof InsightsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/power-bi': {
+      id: '/power-bi'
+      path: '/power-bi'
+      fullPath: '/power-bi'
+      preLoaderRoute: typeof PowerBiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AiAnalystRoute: AiAnalystRoute,
+  DashboardsRoute: DashboardsRoute,
+  DatasetsRoute: DatasetsRoute,
+  ExcelRoute: ExcelRoute,
+  InsightsRoute: InsightsRoute,
+  PowerBiRoute: PowerBiRoute,
+  SettingsRoute: SettingsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
