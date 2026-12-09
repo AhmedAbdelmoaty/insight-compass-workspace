@@ -8,7 +8,7 @@ This records the environment preparation snapshot. For current implemented featu
 
 - Clean `main` checkout of the configured GitHub repository at start. Git 2.54.0, Python 3.13.2, Node 24.14.0, npm 11.9.0 were present. Bun 1.4.5 was installed using the [officially documented npm method](https://bun.sh/docs/installation); `gh` and `uv` are optional and were not installed.
 - Existing frontend: TanStack Start, React 19, TypeScript, Vite 8, Tailwind 4, Vitest; `src/lib/api` holds the independent API client. `bun install --frozen-lockfile` installed 517 packages without changing the lockfile.
-- New isolated Python environment: `backend/.venv` (ignored by Git). Restore it with `py -3.13 -m venv backend\.venv` and `& .\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt` in PowerShell. No backend service or API behavior was added.
+- New isolated Python environment: `backend/.venv` (ignored by Git). Restore it with `py -3.13 -m venv backend\.venv` and `& .\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt` in PowerShell. The local API was added in the subsequent MVP milestone documented in `PROGRESS.md`.
 
 ## Installed dependencies
 
@@ -30,4 +30,4 @@ Runtime requirements in `backend/requirements.txt`: FastAPI 0.166.0, Pydantic 2.
 ## Verification and remaining blockers
 
 - `bun run build` passed. `pip check` passed. FastAPI TestClient and a pandas → XlsxWriter → openpyxl round trip passed. `git diff --check` passed. The existing Vite config emits a tsconfig-paths migration notice; no generated or Lovable-managed config was changed.
-- The official Microsoft workbook redirect did not respond, so that sample is cataloged but not downloaded. No blocker remains for local frontend or Python dependency development. No AI, authentication, database, or analysis feature was implemented.
+- The official Microsoft workbook redirect did not respond, so that sample is cataloged but not downloaded. No blocker remains for local frontend or Python dependency development. AI, authentication, and database integration remain out of scope for the local MVP; the implemented analysis capability is documented in `PROGRESS.md`.
