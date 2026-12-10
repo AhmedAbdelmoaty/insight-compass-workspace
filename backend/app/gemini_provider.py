@@ -34,7 +34,7 @@ class GeminiProvider:
             response_mime_type="application/json",
             response_schema=schema,
             temperature=0.2,
-            max_output_tokens=request.max_output_tokens,
+            max_output_tokens=max(4096, request.max_output_tokens),
         )
         for attempt in range(3):
             try:
@@ -65,12 +65,13 @@ class GeminiProvider:
         parsed = response.parsed
         if parsed is None:
             text = response.text
-            if not text or len(text) > 16_000:
+            if not text or len(text) > 32_000:
                 raise InvalidProviderResponse("Gemini returned no usable structured response")
             try:
                 parsed = json.loads(text)
             except (TypeError, ValueError) as exc:
-                raise InvalidProviderResponse("Gemini returned invalid JSON") from exc
+                reason = response.candidates[0].finish_reason if response.candidates else "unknown"
+                raise InvalidProviderResponse(f"Gemini returned invalid JSON (finish reason: {reason})") from exc
         try:
             return schema.model_validate(parsed)
         except ValueError as exc:
@@ -80,14 +81,14 @@ class GeminiProvider:
         return await self._generate(
             request,
             ToolProposal,
-            "Choose at most one useful read-only registered analytical tool. Use only the supplied Field aliases, never source column names. Request clarification with tool=none if a consequential metric or aggregation is undefined. Never request cleaning execution.",
+            "Choose at most one useful read-only registered analytical tool. Use the supplied Field aliases for tool parameters; use column descriptions to understand business meaning. Request clarification with tool=none if a consequential metric or aggregation is undefined. Never request cleaning execution.",
         )
 
     async def complete(self, request: ProviderRequest) -> ProviderReply:
         reply = await self._generate(
             request,
             ProviderReply,
-            "Return only evidence-backed hypotheses, recommendations, limitations, or clarification questions. Each interpretation must cite existing evidence IDs. Do not write numbers in interpretation text; numerical displays come from computed evidence. Respond in the language specified by context.language. Suggest cleaning choices only as recommendations requiring confirmation; never claim cleaning ran.",
+            "Answer the user directly, including dataset meaning when asked. Return evidence-backed observations as hypotheses where inferred, recommendations, limitations, or clarification questions. Each interpretation must cite existing evidence IDs. Do not write numbers in interpretation text; numerical displays come from computed evidence. Respond in the language specified by context.language. Suggest cleaning choices only as recommendations requiring confirmation; never claim cleaning ran.",
         )
         reply.usage_input_tokens = self._input_tokens if self._usage_reported else None
         reply.usage_output_tokens = self._output_tokens if self._usage_reported else None
