@@ -83,4 +83,6 @@ export const api = {
       body: JSON.stringify(input),
     }),
   originalUrl: (id: string) => `${API_BASE_URL}/datasets/${encodeURIComponent(id)}/original`,
+  exportUrl: (id: string, sheet?: string | null) =>
+    `${API_BASE_URL}/datasets/${encodeURIComponent(id)}/export.xlsx${sheet ? `?sheet=${encodeURIComponent(sheet)}` : ""}`,
 };

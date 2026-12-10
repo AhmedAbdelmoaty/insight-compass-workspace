@@ -13,7 +13,7 @@ The 2026-12-10 environment setup passed the frontend build, Python dependency ch
 
 ## Limits
 
-This is a local single-user service. There is no authentication, tenant isolation, retention policy, AI model connection, Excel export, or direct PBIX editing. The in-app browser's narrowest effective viewport was 444 CSS pixels, so 320px has not been visually verified. Calculation displays are general-purpose floating-point numbers; currency- or rate-specific semantics remain user decisions.
+This is a local single-user service. There is no authentication, tenant isolation, retention policy, AI model connection, or direct PBIX editing. The in-app browser's narrowest effective viewport in the earlier session was 444 CSS pixels, so 320px has not been visually verified. Calculation displays are general-purpose floating-point numbers; currency- or rate-specific semantics remain user decisions.
 
 ## Overnight backend milestone
 
@@ -21,8 +21,12 @@ This is a local single-user service. There is no authentication, tenant isolatio
 - Added compact original knowledge topics covering analytical reasoning, statistics, Excel, Power BI, visualization, and seven business domains. Keyword retrieval returns only matching topics. Microsoft Learn and NIST references were checked; project-specific domain KPI guidance is labeled as such.
 - Added a bounded four-step deterministic workflow and separate provider status/context boundary. It never claims an AI interpretation or makes a model call. The context builder limits evidence size and excludes source rows. A key alone does not enable calls.
 - Focused analytical, workflow, API, and provider tests passed; Ruff passed. No browser or visual testing was run this session, per owner instruction. No new dependencies were installed.
-- Local commit: `b3752e0` (analytical tools). The subsequent knowledge and workflow slice is committed separately.
+- Added a Data + Summary XLSX export of parsed values, linked from the bilingual dataset page. The original is unchanged; source formulas, styling, macros, and unsupported workbook features are not preserved. Text resembling a formula stays text. Export integrity was checked with openpyxl.
+- Milestone validation: 14 backend tests passed, Ruff passed, TypeScript passed, and the frontend production build passed. The existing TestClient emits one upstream deprecation warning. No browser, Playwright, or visual inspection was run in this session.
+- Local commits: `b3752e0` (analytical tools), `b11418e` (knowledge and bounded workflow), followed by the export slice commit.
 
 ### Activation gap
 
 The Lovable gateway adapter is not implemented. Tomorrow: confirm its approved server-side endpoint and model/tool-call contract, provision `LOVABLE_API_KEY` in Lovable Secrets, select `ANALYST_AI_MODEL` server-side, review what computed evidence may leave the service, implement and test the bounded gateway request/response and timeout path, then enable AI UI. The unauthenticated service must stay local until access control and tenant isolation exist.
+
+Run locally from the repository root in separate PowerShell terminals: `& .\backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000`; `Copy-Item .env.example .env.local` if needed, then `bun run dev`. No dependencies were added in this session. Next development task: expose selected validated analytical tools in the bilingual dataset UI with explicit metric definitions.

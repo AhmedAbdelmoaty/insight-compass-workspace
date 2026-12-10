@@ -162,13 +162,22 @@ export function DatasetWorkbench() {
                 </label>
               )}
             </div>
-            <a
-              href={api.originalUrl(dataset.id)}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <Download className="size-4" aria-hidden />
-              {t.dataset.download}
-            </a>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={api.originalUrl(dataset.id)}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <Download className="size-4" aria-hidden />
+                {t.dataset.download}
+              </a>
+              <a
+                href={api.exportUrl(dataset.id, dataset.sheet)}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <Download className="size-4" aria-hidden />
+                {t.dataset.export}
+              </a>
+            </div>
           </div>
 
           <dl className="grid grid-cols-2 gap-x-5 gap-y-4 border-b border-border pb-5 sm:grid-cols-4">

@@ -12,13 +12,15 @@ import shutil
 import uuid
 import zipfile
 from datetime import date, datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Annotated, Literal
 
 import pandas as pd
+import xlsxwriter
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel
@@ -385,3 +387,59 @@ def run_analysis_workflow(dataset_id: str, request: WorkflowRequest) -> dict:
     for item in output["evidence"]:
         item["provenance"].update({"dataset_id": dataset_id, "sheet": sheet})
     return output
+
+
+@app.get("/datasets/{dataset_id}/export.xlsx")
+def export_dataset(dataset_id: str, sheet: str | None = Query(default=None)) -> StreamingResponse:
+    """Export parsed values into a new workbook; source formulas/features are not copied."""
+    path, meta = _metadata(dataset_id)
+    try:
+        frame, chosen = _load_frame(path, meta, sheet)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    output = BytesIO()
+    book = xlsxwriter.Workbook(output, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False})
+    try:
+        heading = book.add_format({"bold": True, "font_color": "#FFFFFF", "bg_color": "#17324D"})
+        date_format = book.add_format({"num_format": "yyyy-mm-dd hh:mm"})
+        data = book.add_worksheet("Data")
+        data.freeze_panes(1, 0)
+        for col, name in enumerate(frame.columns):
+            data.write_string(0, col, name, heading)
+        for row_index, record in enumerate(frame.itertuples(index=False, name=None), start=1):
+            for col, value in enumerate(record):
+                if pd.isna(value):
+                    continue
+                if isinstance(value, (pd.Timestamp, datetime, date)):
+                    stamp = pd.Timestamp(value)
+                    if stamp.tzinfo is not None:
+                        stamp = stamp.tz_convert("UTC").tz_localize(None)
+                    data.write_datetime(row_index, col, stamp, date_format)
+                elif isinstance(value, numbers.Real):
+                    number = float(value)
+                    if not math.isfinite(number):
+                        raise HTTPException(422, "Non-finite values cannot be exported")
+                    data.write_number(row_index, col, number)
+                else:
+                    data.write_string(row_index, col, str(value))
+        summary = book.add_worksheet("Summary")
+        facts = [
+            ("Source file", meta["name"]), ("Source sheet", chosen or "CSV"),
+            ("Rows", len(frame)), ("Columns", len(frame.columns)),
+            ("Missing cells", int(frame.isna().sum().sum())),
+            ("Duplicate rows", int(frame.duplicated().sum())),
+            ("Export method", "Parsed values only; original workbook features and formulas are not preserved"),
+            ("Date handling", "Timezone-aware dates, if present, are written in UTC"),
+        ]
+        for index, (label, value) in enumerate(facts):
+            summary.write_string(index, 0, label, heading)
+            if isinstance(value, int):
+                summary.write_number(index, 1, value)
+            else:
+                summary.write_string(index, 1, value)
+        summary.set_column(0, 0, 23)
+        summary.set_column(1, 1, 85)
+    finally:
+        book.close()
+    output.seek(0)
+    return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="analyst-report.xlsx"'})
