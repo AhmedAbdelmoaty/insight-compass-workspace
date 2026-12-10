@@ -114,6 +114,14 @@ Run locally from the repository root in separate PowerShell terminals: `& .\back
 - Added an explicit delete action in the dataset page with bilingual confirmation. `DELETE /datasets/{id}` removes only the UUID-scoped local upload directory; the browser clears the active ID after success. The API client now accepts 204 No Content.
 - Focused API test verified one dataset is removed while another remains and invalid IDs are rejected. Ruff, TypeScript, and targeted ESLint passed. This is a local control, not a retention policy or multi-user isolation.
 
+## Demo v0.1 workspace (2026-12-10)
+
+- The main conversation route now presents five dataset views: Overview, Data Quality, Data Preparation, Dashboard, and Insights. The assistant is a collapsible side panel; existing analysis and chart components remain in use.
+- Profiles expose semantic column roles from the existing backend classifier. Confirmed cleaning creates a separately stored XLSX dataset, logs its source and cleaning parameters, activates the new dataset in the conversation, and preserves the original upload. Subsequent tool and workflow requests use the cleaned dataset ID.
+- Verified: 23 focused backend tests, TypeScript, targeted ESLint, and production build. The representative API fixture covers upload, cleaning preview, confirmation, unchanged original, calculated group sums, and follow-up workflow provenance. No browser visual test was run.
+- One live Gemini request returned HTTP 429 (quota exhausted); no further live requests were made. Model reasoning and the complete visual flow remain unverified against a live provider. The app is local and unauthenticated; it must not be publicly exposed.
+- Start from repository root with `npm run dev`.
+
 ## Final MVP readiness sprint (2026-12-10)
 
 - **Implemented and focused-verified:** A bounded automatic analytical plan now inspects dataset structure and quality, asks for explicit metric/date/group/aggregation definitions, and executes registered validated tools only. Results include evidence IDs, deterministic findings, cautious chart specifications, and provenance. Analyst and Analytical Thinking modes share this engine. Three short previous questions inform knowledge retrieval; no model conversation or interpretation is claimed.

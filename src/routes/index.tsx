@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { FileSpreadsheet, History, Plus, LayoutDashboard, MessageSquare } from "lucide-react";
+import { FileSpreadsheet, History, Plus, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { ChatComposer } from "@/components/workspace/ChatComposer";
 import { AnalysisResult } from "@/components/workspace/AnalysisResult";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -52,12 +52,16 @@ function ConversationPage() {
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const [workspaceView, setWorkspaceView] = useState<"chat" | "dashboard">("chat");
+  const [workspaceView, setWorkspaceView] = useState<
+    "overview" | "quality" | "preparation" | "dashboard" | "insights"
+  >("overview");
+  const [assistantOpen, setAssistantOpen] = useState(true);
   const endRef = useRef<HTMLDivElement>(null);
   const active = threads.find((thread) => thread.id === activeId) ?? threads[0] ?? initialThread;
 
   const latestAnalysis = [...active.messages].reverse().find((message) => message.analysis);
   const dashboardAnalysis = latestAnalysis?.analysis;
+  const latestCleaning = [...active.messages].reverse().find((message) => message.cleaning);
 
   useEffect(() => {
     try {
@@ -109,7 +113,7 @@ function ConversationPage() {
       [{ id, title: c.newAnalysis, dataset: null, messages: [] }, ...current].slice(0, 10),
     );
     setActiveId(id);
-    setWorkspaceView("chat");
+    setWorkspaceView("overview");
     setError("");
     setShowHistory(false);
   };
@@ -127,10 +131,13 @@ function ConversationPage() {
       window.sessionStorage.setItem(ACTIVE_DATASET_KEY, profile.id);
       setThreads((current) =>
         current.map((thread) =>
-          thread.id === threadId ? { ...thread, dataset: profile, title: file.name, messages: [] } : thread,
+          thread.id === threadId
+            ? { ...thread, dataset: profile, title: file.name, messages: [] }
+            : thread,
         ),
       );
-      setWorkspaceView("chat");
+      setWorkspaceView("overview");
+      setAssistantOpen(false);
       addMessage(threadId, { role: "assistant", text: c.fileReady, profile });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : c.uploadFailed);
@@ -227,15 +234,47 @@ function ConversationPage() {
     setBusy(true);
     setError("");
     try {
-      const blob = await api.exportCleaned(dataset.id, {
+      const request = {
         sheet: dataset.sheet,
         parameters,
         expected_rows_after: rows,
-        confirm: true,
+        confirm: true as const,
         reason: parameters.drop_missing_in.length
           ? "User confirmed exclusion of rows with a missing measure and exact duplicates"
           : "User confirmed exact duplicate removal",
-      });
+      };
+      const blob = await api.exportCleaned(dataset.id, request);
+      const cleaned = await api.createCleaned(dataset.id, request);
+      const threadId = active.id;
+      setThreads((current) =>
+        current.map((thread) =>
+          thread.id === threadId
+            ? {
+                ...thread,
+                dataset: cleaned,
+                messages: [
+                  ...thread.messages.map(
+                    ({
+                      analysis: _analysis,
+                      cleaning: _cleaning,
+                      cleaningParameters: _parameters,
+                      ...message
+                    }) => message,
+                  ),
+                  {
+                    id: makeId(),
+                    role: "assistant" as const,
+                    text: c.cleanedActive,
+                    profile: cleaned,
+                  },
+                ],
+              }
+            : thread,
+        ),
+      );
+      window.sessionStorage.setItem(ACTIVE_DATASET_KEY, cleaned.id);
+      setConsentedDataset(null);
+      setWorkspaceView("overview");
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -300,216 +339,470 @@ function ConversationPage() {
         </div>
         <p className="px-2 py-2 text-xs text-muted-foreground">{c.sessionNote}</p>
       </aside>
-      <section className="flex min-w-0 flex-1 flex-col" aria-label={c.conversation}>
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4 text-sm">
-          <button
-            type="button"
-            onClick={() => setShowHistory((value) => !value)}
-            className="rounded-md p-2 hover:bg-muted md:hidden"
-            aria-label={c.history}
-          >
-            <History className="size-4" />
-          </button>
-          <span className="truncate font-medium">{active.title}</span>
-          {active.dataset && (
-            <span className="ms-auto flex max-w-[45%] items-center gap-1 truncate text-xs text-muted-foreground">
-              <FileSpreadsheet className="size-4 shrink-0" />
-              <span className="truncate" dir="auto">
-                {active.dataset.name}
-              </span>
+      {active.dataset && (
+        <section
+          className="flex min-w-0 flex-1 flex-col bg-muted/20"
+          aria-label={locale === "ar" ? "مساحة التحليل" : "Analysis workspace"}
+        >
+          <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background px-4">
+            <button
+              type="button"
+              onClick={() => setShowHistory((value) => !value)}
+              className="rounded-md p-2 hover:bg-muted md:hidden"
+              aria-label={c.history}
+            >
+              <History className="size-4" />
+            </button>
+            <FileSpreadsheet className="size-5 text-primary" />
+            <span className="min-w-0 flex-1 truncate font-semibold" dir="auto">
+              {active.dataset.name}
             </span>
-          )}
-          <button
-            type="button"
-            onClick={newAnalysis}
-            className="ms-auto rounded-md p-2 hover:bg-muted md:hidden"
-            aria-label={c.newAnalysis}
+            <button
+              type="button"
+              onClick={() => setAssistantOpen((value) => !value)}
+              aria-label={c.views.assistant}
+              aria-expanded={assistantOpen}
+              className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm hover:bg-muted"
+            >
+              {assistantOpen ? (
+                <PanelRightClose className="size-4" />
+              ) : (
+                <PanelRightOpen className="size-4" />
+              )}
+              <span className="hidden lg:inline">{c.views.assistant}</span>
+            </button>
+          </header>
+          <nav
+            className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-background px-3 py-2"
+            aria-label={locale === "ar" ? "عروض التحليل" : "Analysis views"}
           >
-            <Plus className="size-4" />
-          </button>
-        </div>
-        {active.dataset && (
-          <nav className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2" aria-label={locale === "ar" ? "مساحة التحليل" : "Analysis workspace"}>
-            <button type="button" onClick={() => setWorkspaceView("chat")} aria-pressed={workspaceView === "chat"} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${workspaceView === "chat" ? "bg-primary/10 text-primary font-medium" : "hover:bg-muted"}`}>
-              <MessageSquare className="size-4" />{locale === "ar" ? "المساعد الذكي" : "AI Assistant"}
-            </button>
-            <button type="button" onClick={() => setWorkspaceView("dashboard")} aria-pressed={workspaceView === "dashboard"} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${workspaceView === "dashboard" ? "bg-primary/10 text-primary font-medium" : "hover:bg-muted"}`}>
-              <LayoutDashboard className="size-4" />{locale === "ar" ? "لوحة التحليل" : "Dashboard"}
-            </button>
-          </nav>
-        )}
-        {workspaceView === "dashboard" && active.dataset ? (
-          <div className="flex-1 overflow-y-auto bg-muted/20 p-4 sm:p-6">
-            <div className="mx-auto max-w-[1600px] space-y-5">
-              <header className="flex flex-wrap items-center justify-between gap-3">
-                <div><h1 className="text-2xl font-semibold">{locale === "ar" ? "لوحة التحليل" : "Analysis dashboard"}</h1><p className="text-sm text-muted-foreground" dir="auto">{active.dataset.name}</p></div>
-                <button type="button" disabled={busy} onClick={() => void send(locale === "ar" ? "أنشئ لوحة تحليل شاملة للبيانات مع أهم المؤشرات والاستنتاجات" : "Create a comprehensive dashboard with relevant KPIs, charts and insights")} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">{locale === "ar" ? "إنشاء تحليل" : "Generate analysis"}</button>
-              </header>
-              {busy && <p role="status" className="text-sm text-muted-foreground">{c.working}</p>}
-              {dashboardAnalysis ? <AnalysisResult key={latestAnalysis?.id} analysis={dashboardAnalysis} dashboard /> : <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">{locale === "ar" ? "أنشئ تحليلًا لعرض النتائج هنا." : "Generate an analysis to view results here."}</p>}
-            </div>
-          </div>
-        ) : (
-        <div className="flex-1 overflow-y-auto px-3 py-5 sm:px-6">
-          <div className="mx-auto max-w-3xl space-y-5">
-            {active.messages.length === 0 && (
-              <div className="space-y-5 py-8 sm:py-14">
-                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{c.welcome}</h1>
-                <p className="max-w-xl text-sm text-muted-foreground">{c.welcomeNote}</p>
-                <div className="flex flex-wrap gap-2">
-                  {c.prompts.map((prompt) => (
-                    <button
-                      type="button"
-                      key={prompt}
-                      onClick={() => void send(prompt)}
-                      className="rounded-lg border border-border px-3 py-2 text-start text-sm hover:border-primary/40 hover:bg-muted"
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {(["overview", "quality", "preparation", "dashboard", "insights"] as const).map(
+              (view) => (
+                <button
+                  key={view}
+                  type="button"
+                  onClick={() => setWorkspaceView(view)}
+                  aria-current={workspaceView === view ? "page" : undefined}
+                  className={`shrink-0 rounded-lg px-3 py-2 text-sm ${workspaceView === view ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+                >
+                  {c.views[view]}
+                </button>
+              ),
             )}
-            {active.messages.map((message) => (
-              <div
-                key={message.id}
-                className={
-                  message.role === "user"
-                    ? "ms-auto w-fit max-w-[90%] rounded-2xl bg-primary px-4 py-3 text-sm text-primary-foreground"
-                    : "max-w-3xl space-y-3 border-s-2 border-border ps-4"
-                }
-              >
-                <p dir="auto" className="whitespace-pre-wrap text-sm">
-                  {message.text}
-                </p>
-                {message.profile && (
-                  <div className="space-y-2 text-sm">
-                    <p>
-                      {message.profile.row_count} {c.rows} · {message.profile.column_count}{" "}
-                      {c.columns} · {message.profile.missing_cells} {c.missing} ·{" "}
-                      {message.profile.duplicate_rows} {c.duplicates}
+          </nav>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 lg:p-6">
+            <div className="mx-auto max-w-[1600px] space-y-5">
+              {workspaceView === "overview" && (
+                <>
+                  <div>
+                    <h1 className="text-2xl font-semibold">{c.views.overview}</h1>
+                    <p className="text-sm text-muted-foreground" dir="auto">
+                      {active.dataset.name}
                     </p>
-                    <p>
-                      {c.headerRow}: {message.profile.structure?.header_row ?? 1}.{" "}
-                      {message.profile.structure?.skipped_leading_rows
-                        ? c.skippedRows.replace(
-                            "{count}",
-                            String(message.profile.structure.skipped_leading_rows),
-                          )
-                        : ""}
-                    </p>
-                    <p className="text-muted-foreground" dir="auto">
-                      {message.profile.columns.map((column) => column.name).join(" · ")}
-                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    {[
+                      [c.rows, active.dataset.row_count],
+                      [c.columns, active.dataset.column_count],
+                      [c.missing, active.dataset.missing_cells],
+                      [c.duplicates, active.dataset.duplicate_rows],
+                    ].map(([label, value]) => (
+                      <div key={label} className="rounded-xl border border-border bg-card p-4">
+                        <p className="text-xs text-muted-foreground">{label}</p>
+                        <p className="mt-1 text-2xl font-semibold">{value}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="rounded-xl border border-border bg-card p-4">
+                    <h2 className="mb-3 font-semibold">{c.columns}</h2>
+                    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                      {active.dataset.columns.map((column) => (
+                        <div
+                          key={column.name}
+                          className="rounded-lg border border-border p-3 text-sm"
+                        >
+                          <div className="truncate font-medium" dir="auto" title={column.name}>
+                            {column.name}
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {column.role ? c.roles[column.role] : column.type} · {column.type} ·{" "}
+                            {column.unique_count} {c.values}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void send(c.prompts[0])}
+                    className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                  >
+                    {c.prompts[0]}
+                  </button>
+                </>
+              )}
+              {workspaceView === "quality" && (
+                <>
+                  <h1 className="text-2xl font-semibold">{c.views.quality}</h1>
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {active.dataset.warnings.length ? (
+                      active.dataset.warnings.map((warning, index) => (
+                        <div
+                          key={`${warning.kind}-${warning.column}-${index}`}
+                          className="rounded-xl border border-border bg-card p-4"
+                        >
+                          <p className="font-medium">{warning.kind.replaceAll("_", " ")}</p>
+                          <p className="text-sm text-muted-foreground" dir="auto">
+                            {warning.column ? `${warning.column} · ` : ""}
+                            {warning.count}
+                          </p>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
+                        {c.noQualityIssues}
+                      </p>
+                    )}
+                  </div>
+                  {dashboardAnalysis?.evidence.find(
+                    (item) => item.tool === "check_data_quality",
+                  ) && (
+                    <AnalysisResult
+                      analysis={{
+                        ...dashboardAnalysis,
+                        evidence: dashboardAnalysis.evidence.filter(
+                          (item) => item.tool === "check_data_quality",
+                        ),
+                      }}
+                    />
+                  )}
+                </>
+              )}
+              {workspaceView === "preparation" && (
+                <>
+                  <h1 className="text-2xl font-semibold">{c.views.preparation}</h1>
+                  <p className="text-sm text-muted-foreground">
+                    {c.cleaningProposal} {c.missingProposal} {c.outlierProposal}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => void send(c.prompts[0])}
-                      className="rounded-lg border border-primary px-3 py-2 font-medium text-primary hover:bg-primary/5"
+                      disabled={busy}
+                      onClick={() => void previewCleaning(active.id, active.dataset!, false)}
+                      className="rounded-lg border border-primary px-3 py-2 text-sm font-medium text-primary disabled:opacity-50"
                     >
-                      {c.prompts[0]}
+                      {c.previewCleaning}
                     </button>
+                    {active.dataset.columns.filter(
+                      (column) => column.type === "number" && column.missing_count > 0,
+                    ).length === 1 && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void previewCleaning(active.id, active.dataset!, true)}
+                        className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50"
+                      >
+                        {c.previewMissingCleaning}
+                      </button>
+                    )}
                   </div>
-                )}
-                {message.analysis && (
-                  <>
-                    <AnalysisResult analysis={message.analysis} />
-                    {active.dataset &&
-                      ((message.analysis.evidence.find((item) => item.tool === "check_data_quality")
-                        ?.result.duplicate_rows ?? 0) > 0 ||
-                        active.dataset.columns.some(
-                          (column) => column.type === "number" && column.missing_count > 0,
-                        )) && (
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void previewCleaning(active.id, active.dataset!, false)}
-                            className="rounded-lg border border-primary px-3 py-2 text-sm font-medium text-primary disabled:opacity-40"
-                          >
-                            {c.previewCleaning}
-                          </button>
-                          {active.dataset.columns.filter(
-                            (column) => column.type === "number" && column.missing_count > 0,
-                          ).length === 1 && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void previewCleaning(active.id, active.dataset!, true)}
-                              className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-40"
-                            >
-                              {c.previewMissingCleaning}
-                            </button>
+                  {latestCleaning?.cleaning && (
+                    <div className="rounded-xl border border-border bg-card p-4 text-sm">
+                      <p>
+                        {c.cleanImpact
+                          .replace(
+                            "{before}",
+                            String(latestCleaning.cleaning.result.rows_before ?? 0),
+                          )
+                          .replace(
+                            "{after}",
+                            String(latestCleaning.cleaning.result.rows_after ?? 0),
                           )}
-                        </div>
-                      )}
-                  </>
-                )}
-                {message.cleaning && (
-                  <div className="space-y-2 text-sm">
-                    <p>
-                      {c.cleanImpact
-                        .replace("{before}", String(message.cleaning.result.rows_before ?? 0))
-                        .replace("{after}", String(message.cleaning.result.rows_after ?? 0))}
-                    </p>
-                    {active.dataset && (
+                      </p>
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() =>
                           void downloadCleaned(
                             active.dataset!,
-                            message.cleaning!,
-                            message.cleaningParameters ?? {
+                            latestCleaning.cleaning!,
+                            latestCleaning.cleaningParameters ?? {
                               drop_duplicates: true,
                               drop_missing_in: [],
                             },
                           )
                         }
-                        className="rounded-lg border border-primary px-3 py-2 font-medium text-primary disabled:opacity-40"
+                        className="mt-3 rounded-lg bg-primary px-3 py-2 font-medium text-primary-foreground disabled:opacity-50"
                       >
                         {c.downloadCleaned}
                       </button>
-                    )}
+                    </div>
+                  )}
+                </>
+              )}
+              {workspaceView === "dashboard" && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h1 className="text-2xl font-semibold">{c.views.dashboard}</h1>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void send(
+                          locale === "ar"
+                            ? "أنشئ لوحة تحليل للبيانات مع مؤشرات ورسوم مناسبة"
+                            : "Create a dataset-specific dashboard with relevant KPIs, charts, and insights",
+                        )
+                      }
+                      className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                    >
+                      {c.generateDashboard}
+                    </button>
                   </div>
-                )}
-              </div>
-            ))}
-            {busy && (
-              <p role="status" className="text-sm text-muted-foreground">
-                {c.working}
-              </p>
-            )}
-            <div ref={endRef} />
+                  {dashboardAnalysis ? (
+                    <AnalysisResult
+                      key={latestAnalysis?.id}
+                      analysis={dashboardAnalysis}
+                      dashboard
+                    />
+                  ) : (
+                    <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
+                      {c.noDashboard}
+                    </p>
+                  )}
+                </>
+              )}
+              {workspaceView === "insights" && (
+                <>
+                  <h1 className="text-2xl font-semibold">{c.views.insights}</h1>
+                  {dashboardAnalysis ? (
+                    <AnalysisResult key={latestAnalysis?.id} analysis={dashboardAnalysis} />
+                  ) : (
+                    <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
+                      {c.noInsights}
+                    </p>
+                  )}
+                </>
+              )}
+              {busy && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {c.working}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
-        )}
-        <div className="shrink-0 border-t border-border bg-background px-3 py-3 sm:px-6">
-          <div className="mx-auto max-w-3xl space-y-2">
-            {status?.calls_enabled && active.dataset && (
-              <label className="flex items-start gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={active.dataset.id === consentedDataset}
-                  onChange={(event) =>
-                    setConsentedDataset(event.target.checked ? (active.dataset?.id ?? null) : null)
+        </section>
+      )}
+      {(!active.dataset || assistantOpen) && (
+        <section
+          className={`${active.dataset ? "absolute inset-0 z-10 w-full bg-background shadow-xl lg:static lg:w-[400px] lg:shrink-0 lg:border-s lg:border-border lg:shadow-none xl:w-[440px]" : "flex-1"} flex min-w-0 flex-col`}
+          aria-label={c.conversation}
+        >
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4 text-sm">
+            <button
+              type="button"
+              onClick={() => setShowHistory((value) => !value)}
+              className="rounded-md p-2 hover:bg-muted md:hidden"
+              aria-label={c.history}
+            >
+              <History className="size-4" />
+            </button>
+            <span className="truncate font-medium">{active.title}</span>
+            {active.dataset && (
+              <button
+                type="button"
+                onClick={() => setAssistantOpen(false)}
+                className="ms-auto rounded-md p-2 hover:bg-muted lg:hidden"
+                aria-label={c.closeAssistant}
+              >
+                <PanelRightClose className="size-4" />
+              </button>
+            )}
+            {active.dataset && (
+              <span className="ms-auto flex max-w-[45%] items-center gap-1 truncate text-xs text-muted-foreground">
+                <FileSpreadsheet className="size-4 shrink-0" />
+                <span className="truncate" dir="auto">
+                  {active.dataset.name}
+                </span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={newAnalysis}
+              className="ms-auto rounded-md p-2 hover:bg-muted md:hidden"
+              aria-label={c.newAnalysis}
+            >
+              <Plus className="size-4" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto px-3 py-5 sm:px-6">
+            <div className="mx-auto max-w-3xl space-y-5">
+              {active.messages.length === 0 && (
+                <div className="space-y-5 py-8 sm:py-14">
+                  <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{c.welcome}</h1>
+                  <p className="max-w-xl text-sm text-muted-foreground">{c.welcomeNote}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {c.prompts.map((prompt) => (
+                      <button
+                        type="button"
+                        key={prompt}
+                        onClick={() => void send(prompt)}
+                        className="rounded-lg border border-border px-3 py-2 text-start text-sm hover:border-primary/40 hover:bg-muted"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {active.messages.map((message) => (
+                <div
+                  key={message.id}
+                  className={
+                    message.role === "user"
+                      ? "ms-auto w-fit max-w-[90%] rounded-2xl bg-primary px-4 py-3 text-sm text-primary-foreground"
+                      : "max-w-3xl space-y-3 border-s-2 border-border ps-4"
                   }
-                />
-                {c.consent}
-              </label>
-            )}
-            <ChatComposer
-              onSubmit={(message) => void send(message)}
-              onFileSelected={(file) => void upload(file)}
-              busy={busy}
-            />
-            {error && (
-              <p role="alert" className="text-xs text-destructive">
-                {error}
-              </p>
-            )}
+                >
+                  <p dir="auto" className="whitespace-pre-wrap text-sm">
+                    {message.text}
+                  </p>
+                  {message.profile && (
+                    <div className="space-y-2 text-sm">
+                      <p>
+                        {message.profile.row_count} {c.rows} · {message.profile.column_count}{" "}
+                        {c.columns} · {message.profile.missing_cells} {c.missing} ·{" "}
+                        {message.profile.duplicate_rows} {c.duplicates}
+                      </p>
+                      <p>
+                        {c.headerRow}: {message.profile.structure?.header_row ?? 1}.{" "}
+                        {message.profile.structure?.skipped_leading_rows
+                          ? c.skippedRows.replace(
+                              "{count}",
+                              String(message.profile.structure.skipped_leading_rows),
+                            )
+                          : ""}
+                      </p>
+                      <p className="text-muted-foreground" dir="auto">
+                        {message.profile.columns.map((column) => column.name).join(" · ")}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void send(c.prompts[0])}
+                        className="rounded-lg border border-primary px-3 py-2 font-medium text-primary hover:bg-primary/5"
+                      >
+                        {c.prompts[0]}
+                      </button>
+                    </div>
+                  )}
+                  {message.analysis && (
+                    <>
+                      <AnalysisResult analysis={message.analysis} />
+                      {active.dataset &&
+                        ((message.analysis.evidence.find(
+                          (item) => item.tool === "check_data_quality",
+                        )?.result.duplicate_rows ?? 0) > 0 ||
+                          active.dataset.columns.some(
+                            (column) => column.type === "number" && column.missing_count > 0,
+                          )) && (
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void previewCleaning(active.id, active.dataset!, false)
+                              }
+                              className="rounded-lg border border-primary px-3 py-2 text-sm font-medium text-primary disabled:opacity-40"
+                            >
+                              {c.previewCleaning}
+                            </button>
+                            {active.dataset.columns.filter(
+                              (column) => column.type === "number" && column.missing_count > 0,
+                            ).length === 1 && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void previewCleaning(active.id, active.dataset!, true)
+                                }
+                                className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-40"
+                              >
+                                {c.previewMissingCleaning}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                    </>
+                  )}
+                  {message.cleaning && (
+                    <div className="space-y-2 text-sm">
+                      <p>
+                        {c.cleanImpact
+                          .replace("{before}", String(message.cleaning.result.rows_before ?? 0))
+                          .replace("{after}", String(message.cleaning.result.rows_after ?? 0))}
+                      </p>
+                      {active.dataset && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void downloadCleaned(
+                              active.dataset!,
+                              message.cleaning!,
+                              message.cleaningParameters ?? {
+                                drop_duplicates: true,
+                                drop_missing_in: [],
+                              },
+                            )
+                          }
+                          className="rounded-lg border border-primary px-3 py-2 font-medium text-primary disabled:opacity-40"
+                        >
+                          {c.downloadCleaned}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {busy && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {c.working}
+                </p>
+              )}
+              <div ref={endRef} />
+            </div>
           </div>
-        </div>
-      </section>
+          <div className="shrink-0 border-t border-border bg-background px-3 py-3 sm:px-6">
+            <div className="mx-auto max-w-3xl space-y-2">
+              {status?.calls_enabled && active.dataset && (
+                <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={active.dataset.id === consentedDataset}
+                    onChange={(event) =>
+                      setConsentedDataset(
+                        event.target.checked ? (active.dataset?.id ?? null) : null,
+                      )
+                    }
+                  />
+                  {c.consent}
+                </label>
+              )}
+              <ChatComposer
+                onSubmit={(message) => void send(message)}
+                onFileSelected={(file) => void upload(file)}
+                busy={busy}
+              />
+              {error && (
+                <p role="alert" className="text-xs text-destructive">
+                  {error}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
       {dragging && (
         <div className="pointer-events-none absolute inset-3 z-30 grid place-items-center rounded-xl border-2 border-dashed border-primary bg-background/90 text-sm font-medium text-primary">
           {c.dropFile}

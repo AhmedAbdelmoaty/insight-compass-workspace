@@ -2,6 +2,7 @@ import { API_BASE_URL, ApiError, apiRequest } from "./client";
 
 export type ColumnProfile = {
   name: string;
+  role?: "identifier" | "dimension" | "measure" | "date";
   type: "number" | "date" | "text";
   missing_count: number;
   unique_count: number;
@@ -11,7 +12,7 @@ export type ColumnProfile = {
 };
 
 export type QualityWarning = {
-  kind: "missing" | "duplicate" | "mixed_types" | "unnamed_header";
+  kind: string;
   column?: string;
   count: number;
 };
@@ -274,6 +275,20 @@ export const api = {
     }
     return response.blob();
   },
+  createCleaned: (
+    id: string,
+    input: {
+      sheet: string | null;
+      parameters: Record<string, unknown>;
+      expected_rows_after: number;
+      confirm: true;
+      reason: string;
+    },
+  ) =>
+    apiRequest<DatasetProfile>(`/datasets/${encodeURIComponent(id)}/cleaned`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   discoverInsights: (
     id: string,
     input: {

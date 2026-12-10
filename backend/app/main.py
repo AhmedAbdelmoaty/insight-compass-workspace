@@ -37,6 +37,7 @@ from backend.app.analysis_tools import (
 )
 from backend.app.config import setting_list
 from backend.app.excel_report import build_report
+from backend.app.fields import field_role
 from backend.app.gemini_provider import GeminiProvider
 from backend.app.insights import discover
 from backend.app.knowledge import retrieve
@@ -337,6 +338,7 @@ def _profile(dataset_id: str, name: str, sheets: list[str], frame: pd.DataFrame,
                 warnings.append({"kind": "mixed_types", "column": column, "count": mixed_count})
         columns.append({
             "name": column,
+            "role": field_role(column, values),
             "type": kind,
             "missing_count": int(values.isna().sum()),
             "unique_count": int(values.nunique(dropna=True)),
@@ -567,6 +569,8 @@ def export_cleaned_dataset(dataset_id: str, request: CleanExportRequest) -> Stre
             raise HTTPException(409, "Cleaning preview changed; review it again")
         args = CleanArgs.model_validate(request.parameters)
         cleaned = clean_frame(frame, args)
+        if cleaned.empty:
+            raise HTTPException(422, "Cleaning would leave no data rows")
     except (ValueError, ToolError) as exc:
         raise HTTPException(422, str(exc)) from exc
     output = BytesIO()
@@ -618,6 +622,55 @@ def export_cleaned_dataset(dataset_id: str, request: CleanExportRequest) -> Stre
         book.close()
     output.seek(0)
     return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="analyst-cleaned.xlsx"'})
+
+
+@app.post("/datasets/{dataset_id}/cleaned", status_code=201)
+def create_cleaned_dataset(dataset_id: str, request: CleanExportRequest) -> dict:
+    """Create a separate, analyzable copy from a confirmed cleaning preview."""
+    if not request.confirm:
+        raise HTTPException(422, "Confirm the cleaning preview before creating a copy")
+    path, meta = _metadata(dataset_id)
+    try:
+        frame, _ = _load_frame(path, meta, request.sheet)
+        args = CleanArgs.model_validate(request.parameters)
+        preview = run_tool(frame, "clean_dataset", request.parameters)["result"]
+        if preview["rows_after"] != request.expected_rows_after:
+            raise HTTPException(409, "Cleaning preview changed; review it again")
+        cleaned = clean_frame(frame, args)
+    except (ValueError, ToolError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    new_id = str(uuid.uuid4())
+    destination = STORE_ROOT / new_id
+    destination.mkdir(parents=True, exist_ok=False)
+    try:
+        workbook = xlsxwriter.Workbook(str(destination / "original.xlsx"), {"strings_to_formulas": False, "strings_to_urls": False})
+        try:
+            sheet = workbook.add_worksheet("Cleaned data")
+            for column, name in enumerate(cleaned.columns):
+                sheet.write_string(0, column, str(name))
+            for row_number, record in enumerate(cleaned.itertuples(index=False, name=None), start=1):
+                for column, value in enumerate(record):
+                    if pd.isna(value):
+                        continue
+                    if isinstance(value, (pd.Timestamp, datetime, date)):
+                        stamp = pd.Timestamp(value)
+                        if stamp.tzinfo is not None:
+                            stamp = stamp.tz_convert("UTC").tz_localize(None)
+                        sheet.write_datetime(row_number, column, stamp.to_pydatetime())
+                    elif isinstance(value, numbers.Real):
+                        sheet.write_number(row_number, column, float(value))
+                    else:
+                        sheet.write_string(row_number, column, str(value))
+        finally:
+            workbook.close()
+        new_meta = {"name": f"Cleaned {meta['name']}", "format": "xlsx", "sheets": ["Cleaned data"], "source_dataset_id": dataset_id, "cleaning": {"reason": request.reason, "parameters": args.model_dump(), "rows_before": len(frame), "rows_after": len(cleaned)}}
+        parsed, selected = _load_frame(destination, new_meta, "Cleaned data")
+        profile = _profile(new_id, new_meta["name"], new_meta["sheets"], parsed, selected)
+        (destination / "meta.json").write_text(json.dumps(new_meta), encoding="utf-8")
+        return profile
+    finally:
+        if not (destination / "meta.json").exists():
+            shutil.rmtree(destination, ignore_errors=True)
 
 
 @app.get("/datasets/{dataset_id}/export.xlsx")
