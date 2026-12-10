@@ -23,7 +23,7 @@ This is a local single-user service. There is no authentication, tenant isolatio
 - Focused analytical, workflow, API, and provider tests passed; Ruff passed. No browser or visual testing was run this session, per owner instruction. No new dependencies were installed.
 - Added a Data + Summary XLSX export of parsed values, linked from the bilingual dataset page. The original is unchanged; source formulas, styling, macros, and unsupported workbook features are not preserved. Text resembling a formula stays text. Export integrity was checked with openpyxl.
 - Milestone validation: 14 backend tests passed, Ruff passed, TypeScript passed, and the frontend production build passed. The existing TestClient emits one upstream deprecation warning. No browser, Playwright, or visual inspection was run in this session.
-- Local commits: `b3752e0` (analytical tools), `b11418e` (knowledge and bounded workflow), followed by the export slice commit.
+- Local commits: `b3752e0` (analytical tools), `b11418e` (knowledge and bounded workflow), `c05cc24` (safe XLSX export and bilingual download).
 
 ### Activation gap
 
