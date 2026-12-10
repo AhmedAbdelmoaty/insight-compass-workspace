@@ -97,12 +97,65 @@ TOPICS.extend([
 ])
 
 
+TOPICS.extend([
+    {
+        "id": "missing_mechanism",
+        "tags": "missing null impute cleaning quality",
+        "guidance": "Distinguish structural not-applicable values from unknown observations and recording errors. Inspect missingness by group and time. MCAR, MAR and MNAR are hypotheses, not facts inferable from missing counts. Never impute identifiers or financial transactions without a justified policy.",
+        "source": "project-recommendation"
+    },
+    {
+        "id": "imputation_choice",
+        "tags": "missing mean median mode impute cleaning numeric categorical",
+        "guidance": "Mean may be a baseline for approximately symmetric continuous measurements with limited missingness; median is more robust for skewed measurements. Mode may suit categorical variables when a dominant category is defensible. All single-value imputations distort variability and relationships. Consider no imputation or an explicit unknown category.",
+        "source": "project-recommendation"
+    },
+    {
+        "id": "grain_keys",
+        "tags": "grain identifier duplicate key transaction customer employee",
+        "guidance": "Determine what one row represents before deduplication. Repeated customer IDs can be legitimate events. Even exact duplicates may represent repeated transactions. Check business keys and preserve leading zeros.",
+        "source": "project-recommendation"
+    },
+    {
+        "id": "date_quality",
+        "tags": "date datetime time timezone format cleaning",
+        "guidance": "Inspect date formats, ambiguous day/month order, timezones, invalid dates and chronological constraints. Never silently choose a locale for ambiguous dates. Compare complete equivalent periods.",
+        "source": "project-recommendation"
+    },
+    {
+        "id": "type_units",
+        "tags": "type currency units percentage numeric cleaning category",
+        "guidance": "Check decimal separators, currency, measurement units, percentage scales and categorical spelling. Preserve original values when parsing fails. Do not merge categories solely because labels look similar.",
+        "source": "project-recommendation"
+    },
+    {
+        "id": "real_estate",
+        "tags": "property real estate district buy price area rooms housing",
+        "guidance": "Distinguish listings from completed transactions. Compare median price and price per area within comparable locations and property types. Luxury properties may be legitimate extremes. Do not sum price-per-area or infer trends without dates.",
+        "source": "project-recommendation"
+    },
+    {
+        "id": "dashboard_design",
+        "tags": "dashboard chart visualization kpi insight decision",
+        "guidance": "Start with the decision and row grain. Choose meaningful KPIs with explicit aggregation and units. Use comparisons, time trends only with valid dates, distributions and scatter when appropriate. Connect findings to evidence and actionable next steps.",
+        "source": "project-recommendation"
+    },
+    {
+        "id": "cleaning_validation",
+        "tags": "cleaning quality transform validation audit",
+        "guidance": "Keep the source immutable. Preview proposed transformations, affected rows and reasons. Validate counts, types, missingness, keys and relevant totals after changes. Analyze the confirmed derived dataset. Record assumptions and applied steps.",
+        "source": "project-recommendation"
+    }
+])
+
 def retrieve(query: str, limit: int = 3, *, tools: list[str] | None = None, columns: list[str] | None = None) -> list[dict]:
-    terms = set(re.findall(r"[a-z0-9_]+", query.lower()))
-    context_terms = set(re.findall(r"[a-z0-9_]+", " ".join((tools or []) + (columns or [])).lower()))
+    terms = set(re.findall(r"[a-z0-9]+", query.lower()))
+    arabic = {"ناقصة": "missing", "المفقودة": "missing", "تنظيف": "cleaning", "شاذة": "outlier", "تكرار": "duplicate", "تاريخ": "date", "التواريخ": "date", "مبيعات": "sales", "عقارات": "property", "لوحة": "dashboard", "جودة": "quality", "المتوسط": "mean", "الوسيط": "median", "المنوال": "mode"}
+    terms.update(english for word, english in arabic.items() if word in query)
+    context_terms = set(re.findall(r"[a-z0-9]+", " ".join((tools or []) + (columns or [])).lower()))
     scored = []
     for topic in TOPICS:
-        tags = set(topic["tags"].split()) | {topic["id"]}
+        tags = set(re.findall(r"[a-z0-9]+", topic["tags"] + " " + topic["id"]))
         score = 2 * len(terms & tags) + len(context_terms & tags)
         if tools:
             score += 2 * len(set(tools) & set(topic.get("tools", [])))
