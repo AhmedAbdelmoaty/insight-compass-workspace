@@ -73,11 +73,13 @@ def provider_state() -> dict:
     """Configuration readiness does not prove a live request succeeds."""
     has_key = bool(setting("GEMINI_API_KEY"))
     model = setting("ANALYST_AI_MODEL")
+    groq = bool(setting("GROQ_API_KEY"))
+    enabled = bool(has_key and model) or groq
     return {
-        "state": "configured" if has_key and model else "missing_key" if not has_key else "missing_model",
-        "provider": "gemini",
-        "model": model or None,
-        "calls_enabled": bool(has_key and model),
+        "state": "configured" if enabled else "missing_key" if not has_key else "missing_model",
+        "provider": "groq" if groq and (setting("ANALYST_AI_PROVIDER") == "groq" or not (has_key and model)) else "gemini",
+        "model": model or (setting("GROQ_MODEL") or "openai/gpt-oss-120b" if groq else None),
+        "calls_enabled": enabled,
         "consent_required": True,
     }
 
