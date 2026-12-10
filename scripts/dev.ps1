@@ -12,8 +12,8 @@ $logDir = Join-Path $projectRoot 'backend\.data'
 if (-not (Test-Path -LiteralPath $backendPython)) {
     throw 'Backend virtual environment is missing. Follow README.md installation instructions.'
 }
-if (-not (Get-Command bun -ErrorAction SilentlyContinue)) {
-    throw 'Bun is missing. Follow README.md installation instructions.'
+if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
+    throw 'npm is missing. Install Node.js first.'
 }
 if (-not (Test-Path -LiteralPath $localEnv)) {
     Copy-Item -LiteralPath $exampleEnv -Destination $localEnv
@@ -51,7 +51,7 @@ try {
     Write-Host 'Backend ready at http://127.0.0.1:8000'
     Write-Host 'Starting frontend. Press Ctrl+C to stop both processes.'
     Push-Location $projectRoot
-    try { & bun run dev --host 127.0.0.1 }
+    try { & npm.cmd run dev:frontend -- --host 127.0.0.1 }
     finally { Pop-Location }
 }
 finally {
