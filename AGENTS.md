@@ -44,4 +44,5 @@ use the editor.
 - Ground every analytical output in actual data and explicit calculations. State filters, methods, units, missing-value handling, and limits. Distinguish computed facts from interpretation; never infer causation from correlation.
 - Maintain responsive layouts from 320px, keyboard access, and English/Arabic parity. Use the existing i18n system and logical CSS utilities for RTL.
 - Verify proportionally: FAST for copy/style, STANDARD for UI/API behavior, CRITICAL for parsing, calculations, security, and data persistence. Use deterministic fixtures and focused tests for critical paths.
+- Reuse `backend/app/analysis_tools.py` for deterministic calculations and `backend/app/knowledge.py` for bounded retrieval. Runtime agent instructions stay in backend code, separate from this development file. Never label deterministic workflow output as AI-generated.
 - Preserve user changes and published Git history. Commit stable verified milestones locally; do not push or deploy without authorization. See `docs/PRODUCT_SPEC.md`, `docs/ARCHITECTURE.md`, `docs/QUALITY_STANDARDS.md`, and `docs/DECISIONS.md` for detailed constraints.

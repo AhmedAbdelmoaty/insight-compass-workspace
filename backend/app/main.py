@@ -24,7 +24,10 @@ from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from backend.app.agent import WorkflowRequest, execute_workflow
+from backend.app.ai_provider import provider_state
 from backend.app.analysis_tools import SCHEMAS, ToolError, run_tool
+from backend.app.knowledge import retrieve
 
 STORE_ROOT = Path(os.environ.get("ANALYST_DATA_DIR", Path(__file__).resolve().parents[1] / ".data"))
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -359,3 +362,26 @@ def execute_analysis_tool(dataset_id: str, request: ToolRequest) -> dict:
         raise HTTPException(422, str(exc)) from exc
     result["provenance"].update({"dataset_id": dataset_id, "sheet": sheet})
     return result
+
+
+@app.get("/knowledge/search")
+def search_knowledge(q: str = Query(min_length=2, max_length=200)) -> dict:
+    return {"topics": retrieve(q)}
+
+
+@app.get("/ai/status")
+def ai_status() -> dict:
+    return {**provider_state(), "message": "AI calls remain disabled until the approved Lovable gateway adapter is implemented and verified."}
+
+
+@app.post("/datasets/{dataset_id}/workflow")
+def run_analysis_workflow(dataset_id: str, request: WorkflowRequest) -> dict:
+    path, meta = _metadata(dataset_id)
+    try:
+        frame, sheet = _load_frame(path, meta, request.sheet)
+        output = execute_workflow(frame, request)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    for item in output["evidence"]:
+        item["provenance"].update({"dataset_id": dataset_id, "sheet": sheet})
+    return output

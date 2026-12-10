@@ -1,6 +1,7 @@
 # Next steps
 
-1. Extend the controlled analysis catalog with explicit filters, time trends, percentages, and unit-aware metrics; add independently checked golden cases.
-2. Add workbook export to a new file and verify formulas/features that are and are not preserved. Keep the original unchanged.
-3. Validate the dataset journey at true 320px and 375px browser widths, including English/Arabic keyboard use and wide-table navigation.
-4. Define retention and add authentication, per-user dataset isolation, and rate limits before public deployment. Connect an AI provider through the approved gateway only after credentials and data-sharing policy are authorized.
+1. Connect the new analytical tools and evidence-based insights to bilingual dataset UI controls; add metric-unit definitions before presenting ratios as business KPIs.
+2. Add workbook export to a new file and verify formula injection protection. Keep the original unchanged.
+3. Confirm Lovable gateway contract and approved data-sharing policy, then implement the server-side adapter with timeouts and bounded tool calls. Do not enable UI until it is verified.
+4. Defer visual acceptance to owner return: true 320px and 375px widths, English/Arabic keyboard use, wide-table navigation, and reduced motion.
+5. Define retention and add authentication, per-user dataset isolation, and rate limits before public deployment.
