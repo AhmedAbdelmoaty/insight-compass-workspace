@@ -27,35 +27,40 @@ $backendProcess = $null
 $runId = [Guid]::NewGuid().ToString('N')
 $backendLog = Join-Path $logDir "dev-backend-$runId.err.log"
 try {
-    # Let the OS allocate the backend port atomically. Read only this process's startup log.
-    $backendProcess = Start-Process -FilePath $backendPython -ArgumentList @('-m', 'uvicorn', 'backend.app.main:app', '--host', '127.0.0.1', '--port', '0', '--no-access-log') -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru -RedirectStandardError $backendLog
-    $backendUrl = $null
-    for ($attempt = 0; $attempt -lt 240; $attempt++) {
+    # Select a local port without parsing a potentially locked startup log.
+    $port = 8000
+    while ($port -lt 8100) {
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)
+        try {
+            $listener.Start()
+            break
+        } catch {
+            $port++
+        } finally {
+            $listener.Stop()
+        }
+    }
+    if ($port -ge 8100) { throw 'No available backend port between 8000 and 8099.' }
+    $backendUrl = "http://127.0.0.1:$port"
+    $backendProcess = Start-Process -FilePath $backendPython -ArgumentList @('-m', 'uvicorn', 'backend.app.main:app', '--host', '127.0.0.1', '--port', "$port", '--no-access-log') -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru -RedirectStandardError $backendLog
+    $ready = $false
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    while ([DateTime]::UtcNow -lt $deadline) {
         if ($backendProcess.HasExited) { break }
         try {
-            $logText = Get-Content -LiteralPath $backendLog -Raw -ErrorAction Stop
-            if ($logText -match 'Uvicorn running on (http://127\.0\.0\.1:\d+)') {
-                $candidate = $Matches[1]
-                $health = Invoke-RestMethod -Uri "$candidate/health" -TimeoutSec 2
-                if ($health.status -eq 'ok') {
-                    $backendUrl = $candidate
-                    break
-                }
+            $health = Invoke-RestMethod -Uri "$backendUrl/health" -TimeoutSec 2
+            if ($health.status -eq 'ok' -and -not $backendProcess.HasExited) {
+                $ready = $true
+                break
             }
         } catch {
-            # Startup log may be locked or the server may not be ready yet.
+            # Backend is still starting.
         }
         Start-Sleep -Milliseconds 250
     }
-    if (-not $backendUrl -or $backendProcess.HasExited) {
+    if (-not $ready) {
         $details = if (Test-Path -LiteralPath $backendLog) { (Get-Content -LiteralPath $backendLog -Tail 12) -join [Environment]::NewLine } else { 'No backend log was created.' }
-        throw "Backend did not start. $details"
-    }
-    try {
-        $status = Invoke-RestMethod -Uri "$backendUrl/health" -TimeoutSec 3
-        if ($status.status -ne 'ok') { throw 'Unexpected health response' }
-    } catch {
-        throw "Backend announced a port but failed its health check. Check $backendLog"
+        throw "Backend health check failed at $backendUrl. $details"
     }
 
     $env:VITE_API_BASE_URL = $backendUrl
