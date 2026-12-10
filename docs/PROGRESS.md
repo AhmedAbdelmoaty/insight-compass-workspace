@@ -37,3 +37,9 @@ Run locally from the repository root in separate PowerShell terminals: `& .\back
 - The dataset page now exposes descriptive statistics, grouped comparison, contribution, trend/growth, correlation, outlier flags, and cleaning preview through bilingual controls. It supports an optional exact-value filter, column-type-based choices, actual result charts/tables, row counts, and limitations. This is a first usable subset of Phase A; variance, distribution, richer filters, and business-specific KPI definitions remain.
 - Consolidated TypeScript, targeted ESLint, and production build passed. No browser, Playwright, screenshot, or visual inspection was run; 320px and RTL acceptance remain deferred.
 - Local commit for context: `2ea36b3`. The workspace slice is committed separately. No push is authorized by this mission.
+
+## Computed insights slice
+
+- Added ranked deterministic observations for missing values, exact duplicates, group total differences, high contribution, and last two populated months. Findings carry numerical evidence, method, source/used row counts, limitations, and a follow-up question; they do not claim causation or statistical significance.
+- Replaced the Insights placeholder with bilingual controls for numeric metric, grouping, and date. It reads the active uploaded dataset and displays actual computed findings. No AI provider is called.
+- Three focused insight tests passed, including the real upload-to-API path; Ruff, TypeScript, and targeted ESLint passed. Browser/visual acceptance remains deferred. This covers a conservative subset of Phase B; broader patterns and relevance ranking remain.

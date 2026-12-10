@@ -75,6 +75,43 @@ export type ToolResult = {
   };
 };
 
+export const ACTIVE_DATASET_KEY = "analyst-ai-active-dataset";
+
+export type Insight = {
+  kind:
+    "missing_values" | "duplicate_rows" | "segment_difference" | "concentration" | "period_change";
+  score: number;
+  evidence: {
+    count?: number;
+    column?: string;
+    percent?: number;
+    highest_group?: string;
+    highest_sum?: number;
+    lowest_group?: string;
+    lowest_sum?: number;
+    difference?: number;
+    group?: string;
+    share_percent?: number;
+    sum?: number;
+    total?: number;
+    previous_period?: string;
+    previous_sum?: number;
+    current_period?: string;
+    current_sum?: number;
+    growth_percent?: number | null;
+  };
+  scope: { source_rows: number; used_rows: number };
+  limitations: string[];
+  classification: "observation";
+};
+
+export type InsightResponse = {
+  dataset_id: string;
+  sheet: string | null;
+  findings: Insight[];
+  method: string;
+};
+
 export const api = {
   uploadDataset(file: File, onProgress?: (percent: number) => void): Promise<DatasetProfile> {
     if (!API_BASE_URL) return Promise.reject(new ApiError(0, "API base URL is not configured"));
@@ -120,5 +157,18 @@ export const api = {
     apiRequest<ToolResult>(`/datasets/${encodeURIComponent(id)}/tools`, {
       method: "POST",
       body: JSON.stringify({ sheet, tool, parameters }),
+    }),
+  discoverInsights: (
+    id: string,
+    input: {
+      sheet: string | null;
+      metric?: string | undefined;
+      group_by?: string | undefined;
+      date_column?: string | undefined;
+    },
+  ) =>
+    apiRequest<InsightResponse>(`/datasets/${encodeURIComponent(id)}/insights`, {
+      method: "POST",
+      body: JSON.stringify(input),
     }),
 };

@@ -4,6 +4,7 @@ import { Download } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 import {
   api,
+  ACTIVE_DATASET_KEY,
   type AnalysisOperation,
   type AnalysisResult,
   type DatasetProfile,
@@ -12,7 +13,6 @@ import { datasetErrorMessage } from "@/lib/api/errors";
 import { FileDropzone } from "./FileDropzone";
 import { AdvancedAnalysis } from "./AdvancedAnalysis";
 
-const ACTIVE_DATASET_KEY = "analyst-ai-active-dataset";
 const selectClass =
   "mt-1 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 

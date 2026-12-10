@@ -29,6 +29,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend.app.agent import WorkflowRequest, execute_workflow
 from backend.app.ai_provider import provider_state
 from backend.app.analysis_tools import SCHEMAS, ToolError, run_tool
+from backend.app.insights import discover
 from backend.app.knowledge import retrieve
 
 STORE_ROOT = Path(os.environ.get("ANALYST_DATA_DIR", Path(__file__).resolve().parents[1] / ".data"))
@@ -62,6 +63,13 @@ class ToolRequest(BaseModel):
     sheet: str | None = None
     tool: str
     parameters: dict = {}
+
+
+class InsightRequest(BaseModel):
+    sheet: str | None = None
+    metric: str | None = None
+    group_by: str | None = None
+    date_column: str | None = None
 
 
 def _dataset_dir(dataset_id: str) -> Path:
@@ -387,6 +395,17 @@ def run_analysis_workflow(dataset_id: str, request: WorkflowRequest) -> dict:
     for item in output["evidence"]:
         item["provenance"].update({"dataset_id": dataset_id, "sheet": sheet})
     return output
+
+
+@app.post("/datasets/{dataset_id}/insights")
+def dataset_insights(dataset_id: str, request: InsightRequest) -> dict:
+    path, meta = _metadata(dataset_id)
+    try:
+        frame, chosen = _load_frame(path, meta, request.sheet)
+        findings = discover(frame, metric=request.metric, group_by=request.group_by, date_column=request.date_column)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"dataset_id": dataset_id, "sheet": chosen, "findings": findings, "method": "deterministic rules; no AI provider or causal inference"}
 
 
 @app.get("/datasets/{dataset_id}/export.xlsx")
