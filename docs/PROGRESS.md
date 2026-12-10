@@ -43,3 +43,8 @@ Run locally from the repository root in separate PowerShell terminals: `& .\back
 - Added ranked deterministic observations for missing values, exact duplicates, group total differences, high contribution, and last two populated months. Findings carry numerical evidence, method, source/used row counts, limitations, and a follow-up question; they do not claim causation or statistical significance.
 - Replaced the Insights placeholder with bilingual controls for numeric metric, grouping, and date. It reads the active uploaded dataset and displays actual computed findings. No AI provider is called.
 - Three focused insight tests passed, including the real upload-to-API path; Ruff, TypeScript, and targeted ESLint passed. Browser/visual acceptance remains deferred. This covers a conservative subset of Phase B; broader patterns and relevance ranking remain.
+
+## Computed dashboard slice
+
+- Replaced the Dashboards placeholder with a bilingual, data-driven view of selected numeric metric: total, mean, median, value count, grouped sum chart/table, and monthly sum chart/table where compatible columns exist. An exact-value filter is sent to every calculation, and the page shows row scope and aggregation caveats.
+- TypeScript, targeted ESLint, and one production build passed. No visual/browser validation was run. Chart accessibility, true 320px layout, dashboard specification persistence, and additional chart types remain to verify or implement.
