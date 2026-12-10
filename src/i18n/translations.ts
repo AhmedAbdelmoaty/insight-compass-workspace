@@ -230,6 +230,25 @@ export const translations = {
       method:
         "Group and monthly values use sums; missing numeric values are excluded. No causal interpretation is implied.",
     },
+    excelPage: {
+      title: "Excel analysis report",
+      intro: "Download a new workbook with computed summaries from your selected data.",
+      noDataset: "Choose a dataset first.",
+      openDataset: "Open datasets",
+      failed: "Could not build the workbook.",
+      sheet: "Worksheet",
+      metric: "Numeric metric",
+      group: "Group summary",
+      date: "Monthly trend",
+      none: "None",
+      includeData: "Include parsed source data",
+      contents:
+        "The report includes an overview, data quality, computed insights, and selected group or trend results with charts.",
+      download: "Build and download workbook",
+      building: "Building workbook…",
+      fidelity:
+        "Your original file is unchanged. Source formulas, macros, formatting, and unsupported workbook features are not copied.",
+    },
     comingSoon: "This section is being prepared and will be available soon.",
   },
   ar: {
@@ -452,6 +471,25 @@ export const translations = {
       growth: "النمو",
       method:
         "قيم المجموعات والشهور هي مجاميع؛ تُستبعد القيم الرقمية المفقودة. لا يُستنتج سبب للتغير.",
+    },
+    excelPage: {
+      title: "تقرير تحليل Excel",
+      intro: "نزّل مصنفًا جديدًا يتضمن ملخصات محسوبة من البيانات المختارة.",
+      noDataset: "اختر مجموعة بيانات أولًا.",
+      openDataset: "فتح البيانات",
+      failed: "تعذر إنشاء المصنف.",
+      sheet: "ورقة العمل",
+      metric: "المقياس الرقمي",
+      group: "ملخص المجموعات",
+      date: "الاتجاه الشهري",
+      none: "بدون",
+      includeData: "تضمين بيانات المصدر المقروءة",
+      contents:
+        "يتضمن التقرير نظرة عامة وجودة البيانات وملاحظات محسوبة، ونتائج المجموعات أو الاتجاهات المختارة مع رسوم.",
+      download: "إنشاء المصنف وتنزيله",
+      building: "جارٍ إنشاء المصنف…",
+      fidelity:
+        "ملفك الأصلي لم يتغير. لا تُنسخ الصيغ أو وحدات الماكرو أو التنسيق أو ميزات المصنف غير المدعومة.",
     },
     comingSoon: "هذا القسم قيد الإعداد وسيتوفر قريبًا.",
   },

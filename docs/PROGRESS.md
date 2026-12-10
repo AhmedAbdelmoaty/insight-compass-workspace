@@ -48,3 +48,9 @@ Run locally from the repository root in separate PowerShell terminals: `& .\back
 
 - Replaced the Dashboards placeholder with a bilingual, data-driven view of selected numeric metric: total, mean, median, value count, grouped sum chart/table, and monthly sum chart/table where compatible columns exist. An exact-value filter is sent to every calculation, and the page shows row scope and aggregation caveats.
 - TypeScript, targeted ESLint, and one production build passed. No visual/browser validation was run. Chart accessibility, true 320px layout, dashboard specification persistence, and additional chart types remain to verify or implement.
+
+## Analytical Excel report slice
+
+- Added a configurable `/datasets/{id}/report.xlsx` endpoint and bilingual Excel page. Users choose a numeric metric, optional group/date fields, workbook sheet, and whether to include parsed source data. The new workbook contains Overview, Data quality, Computed insights, optional Group summary and Monthly trend with charts, and optional Parsed data.
+- Workbook calculations reuse validated tools and insight rules. XlsxWriter writes untrusted strings as strings with formula/URL conversion disabled. The source file is unchanged; source formulas, formatting, macros, and unsupported features are explicitly not preserved.
+- Focused XLSX integrity tests passed, including calculation checks, formula-like text, and original-file preservation. Ruff, TypeScript, targeted ESLint, and one production build passed. Visual acceptance remains deferred.

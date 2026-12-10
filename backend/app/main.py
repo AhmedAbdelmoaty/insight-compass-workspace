@@ -29,6 +29,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend.app.agent import WorkflowRequest, execute_workflow
 from backend.app.ai_provider import provider_state
 from backend.app.analysis_tools import SCHEMAS, ToolError, run_tool
+from backend.app.excel_report import build_report
 from backend.app.insights import discover
 from backend.app.knowledge import retrieve
 
@@ -70,6 +71,11 @@ class InsightRequest(BaseModel):
     metric: str | None = None
     group_by: str | None = None
     date_column: str | None = None
+
+
+class ReportRequest(InsightRequest):
+    metric: str
+    include_data: bool = True
 
 
 def _dataset_dir(dataset_id: str) -> Path:
@@ -406,6 +412,17 @@ def dataset_insights(dataset_id: str, request: InsightRequest) -> dict:
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"dataset_id": dataset_id, "sheet": chosen, "findings": findings, "method": "deterministic rules; no AI provider or causal inference"}
+
+
+@app.post("/datasets/{dataset_id}/report.xlsx")
+def create_analytical_report(dataset_id: str, request: ReportRequest) -> StreamingResponse:
+    path, meta = _metadata(dataset_id)
+    try:
+        frame, chosen = _load_frame(path, meta, request.sheet)
+        output = build_report(frame, source_name=meta["name"], source_sheet=chosen, metric=request.metric, group_by=request.group_by, date_column=request.date_column, include_data=request.include_data)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="analyst-analysis.xlsx"'})
 
 
 @app.get("/datasets/{dataset_id}/export.xlsx")

@@ -171,4 +171,26 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  async buildReport(
+    id: string,
+    input: {
+      sheet: string | null;
+      metric: string;
+      group_by: string | null;
+      date_column: string | null;
+      include_data: boolean;
+    },
+  ): Promise<Blob> {
+    if (!API_BASE_URL) throw new ApiError(0, "API base URL is not configured");
+    const response = await fetch(`${API_BASE_URL}/datasets/${encodeURIComponent(id)}/report.xlsx`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new ApiError(response.status, body?.detail ?? "Report generation failed");
+    }
+    return response.blob();
+  },
 };
