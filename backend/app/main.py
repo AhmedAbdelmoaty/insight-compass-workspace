@@ -38,7 +38,7 @@ from backend.app.analysis_tools import (
 from backend.app.config import setting_list
 from backend.app.excel_report import build_report
 from backend.app.fields import field_role
-from backend.app.gemini_provider import GeminiProvider
+from backend.app.gemini_provider import ResilientProvider
 from backend.app.insights import discover
 from backend.app.knowledge import retrieve
 from backend.app.power_bi import advise
@@ -505,7 +505,7 @@ def search_knowledge(q: str = Query(min_length=2, max_length=200)) -> dict:
 @app.get("/ai/status")
 def ai_status() -> dict:
     state = provider_state()
-    return {**state, "message": "Gemini is configured; each request needs explicit consent." if state["calls_enabled"] else "Gemini is unavailable; local analysis remains available."}
+    return {**state, "message": "AI provider is configured; each request needs explicit consent." if state["calls_enabled"] else "AI provider is unavailable; local analysis remains available."}
 
 
 @app.post("/datasets/{dataset_id}/workflow")
@@ -514,7 +514,7 @@ async def run_analysis_workflow(dataset_id: str, request: WorkflowRequest) -> di
     try:
         frame, sheet = _load_frame(path, meta, request.sheet)
         status = provider_state()
-        provider = GeminiProvider() if request.consent_external_ai and status["calls_enabled"] else None
+        provider = ResilientProvider() if request.consent_external_ai and status["calls_enabled"] else None
         output = await execute_ai_workflow(frame, request, provider, status["model"])
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
