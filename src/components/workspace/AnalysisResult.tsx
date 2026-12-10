@@ -45,11 +45,8 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
           role="alert"
           className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive"
         >
-          {c.providerFailed}
+          {locale === "ar" ? "تعذر إكمال الرد الآن. حاول مرة أخرى." : "I could not complete the answer. Please try again."}
         </p>
-      )}
-      {analysis.ai_status === "responded" && (
-        <p className="font-medium text-primary">{c.providerResponded}</p>
       )}
       {analysis.ai_status === "local_only" && (
         <p className="text-muted-foreground">{c.localOnly}</p>
@@ -65,7 +62,7 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
             </span>
           </>
         )}
-        {summary?.result.non_missing != null && (
+        {summary?.result.non_missing != null && summary.result.mean != null && (
           <>
             <span className="rounded-lg bg-muted px-3 py-1.5">
               {c.values}: {format(summary.result.non_missing)}
@@ -315,10 +312,6 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
           <h3 className="font-semibold">{c.aiInsights}</h3>
           {analysis.interpretation.map((item, index) => (
             <p key={index} className="border-s-2 border-primary ps-3" dir="auto">
-              <span className="text-xs font-medium text-primary">
-                {item.kind} · {item.evidence_ids.join(", ")}
-              </span>
-              <br />
               {item.text}
             </p>
           ))}
@@ -336,9 +329,6 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
           </ul>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">
-        {c.evidenceNote} {analysis.evidence.map((item) => item.tool).join(" · ")}
-      </p>
     </div>
   );
 }
