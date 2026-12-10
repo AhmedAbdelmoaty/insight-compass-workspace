@@ -34,11 +34,14 @@ function Page() {
   const c = t.analystPage;
   const [dataset, setDataset] = useState<DatasetProfile | null>(null);
   const [question, setQuestion] = useState("");
+  const [businessContext, setBusinessContext] = useState("");
+  const [previousQuestions, setPreviousQuestions] = useState<string[]>([]);
   const [mode, setMode] = useState<"analyst" | "thinking">("analyst");
-  const [objective, setObjective] = useState<"overview" | "compare" | "trend">("overview");
+  const [objective, setObjective] = useState<"auto" | "overview" | "compare" | "trend">("auto");
   const [metric, setMetric] = useState("");
   const [group, setGroup] = useState("");
   const [date, setDate] = useState("");
+  const [aggregation, setAggregation] = useState<"" | "count" | "sum" | "mean">("");
   const [answer, setAnswer] = useState<WorkflowResponse | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -49,9 +52,9 @@ function Page() {
       .getDataset(id)
       .then((profile) => {
         setDataset(profile);
-        setMetric(profile.columns.find((x) => x.type === "number")?.name ?? "");
-        setGroup(profile.columns.find((x) => x.type === "text")?.name ?? "");
-        setDate(profile.columns.find((x) => x.type === "date")?.name ?? "");
+        setMetric("");
+        setGroup("");
+        setDate("");
       })
       .catch((cause) => setError(cause instanceof Error ? cause.message : c.failed));
   }, [c.failed]);
@@ -63,34 +66,43 @@ function Page() {
         }).format(value);
   const run = async () => {
     if (!dataset || question.trim().length < 3) return;
-    const steps: { tool: string; parameters: Record<string, unknown> }[] = [
-      { tool: "inspect_dataset", parameters: {} },
-      { tool: "check_data_quality", parameters: {} },
-    ];
+    const steps: { tool: string; parameters: Record<string, unknown> }[] =
+      objective === "auto"
+        ? []
+        : [
+            { tool: "inspect_dataset", parameters: {} },
+            { tool: "check_data_quality", parameters: {} },
+          ];
     if (objective === "overview" && metric)
       steps.push({ tool: "describe_column", parameters: { column: metric } });
-    if (objective === "compare" && metric && group && group !== metric)
+    if (objective === "compare" && metric && group && group !== metric && aggregation)
       steps.push({
         tool: "group_and_aggregate",
-        parameters: { group_by: group, metric, operation: "sum" },
+        parameters: { group_by: group, metric, operation: aggregation },
       });
-    if (objective === "trend" && metric && date)
+    if (objective === "trend" && metric && date && aggregation)
       steps.push({
         tool: "analyze_trends",
-        parameters: { date_column: date, metric, operation: "sum", period: "month" },
+        parameters: { date_column: date, metric, operation: aggregation, period: "month" },
       });
     setBusy(true);
     setError("");
     setAnswer(null);
     try {
-      setAnswer(
-        await api.runWorkflow(dataset.id, {
-          sheet: dataset.sheet,
-          question: question.trim(),
-          mode,
-          steps,
-        }),
-      );
+      const response = await api.runWorkflow(dataset.id, {
+        sheet: dataset.sheet,
+        question: question.trim(),
+        mode,
+        steps,
+        metric: metric || null,
+        group_by: group && group !== metric ? group : null,
+        date_column: date || null,
+        aggregation: aggregation || null,
+        business_context: businessContext.trim() || null,
+        previous_questions: previousQuestions,
+      });
+      setAnswer(response);
+      setPreviousQuestions((existing) => [...existing, question.trim().slice(0, 200)].slice(-3));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : c.failed);
     } finally {
@@ -134,6 +146,16 @@ function Page() {
               placeholder={c.questionHint}
             />
           </label>
+          <label className="block text-sm">
+            {c.businessContext}
+            <input
+              maxLength={500}
+              className={fieldClass}
+              value={businessContext}
+              onChange={(event) => setBusinessContext(event.target.value)}
+              placeholder={c.contextHint}
+            />
+          </label>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="text-sm">
               {c.mode}
@@ -159,6 +181,7 @@ function Page() {
                   setAnswer(null);
                 }}
               >
+                <option value="auto">{c.auto}</option>
                 <option value="overview">{c.overview}</option>
                 <option value="compare" disabled={!metric || !group}>
                   {c.compare}
@@ -186,7 +209,23 @@ function Page() {
                   ))}
               </select>
             </label>
-            {objective === "compare" && (
+            <label className="text-sm">
+              {c.aggregation}
+              <select
+                className={fieldClass}
+                value={aggregation}
+                onChange={(event) => {
+                  setAggregation(event.target.value as typeof aggregation);
+                  setAnswer(null);
+                }}
+              >
+                <option value="">{c.none}</option>
+                <option value="count">{c.rowCount}</option>
+                <option value="sum">{c.sumValues}</option>
+                <option value="mean">{c.meanValues}</option>
+              </select>
+            </label>
+            {(objective === "compare" || objective === "auto") && (
               <label className="text-sm">
                 {c.group}
                 <select
@@ -197,6 +236,7 @@ function Page() {
                     setAnswer(null);
                   }}
                 >
+                  <option value="">{c.none}</option>
                   {dataset.columns
                     .filter((x) => x.name !== metric)
                     .map((x) => (
@@ -205,7 +245,7 @@ function Page() {
                 </select>
               </label>
             )}
-            {objective === "trend" && (
+            {(objective === "trend" || objective === "auto") && (
               <label className="text-sm">
                 {c.date}
                 <select
@@ -216,6 +256,7 @@ function Page() {
                     setAnswer(null);
                   }}
                 >
+                  <option value="">{c.none}</option>
                   {dataset.columns
                     .filter((x) => x.type === "date")
                     .map((x) => (
@@ -230,8 +271,9 @@ function Page() {
             disabled={
               busy ||
               question.trim().length < 3 ||
-              (objective === "compare" && (!metric || !group || group === metric)) ||
-              (objective === "trend" && (!metric || !date))
+              (objective === "compare" &&
+                (!metric || !group || group === metric || !aggregation)) ||
+              (objective === "trend" && (!metric || !date || !aggregation))
             }
             onClick={() => void run()}
             className="min-h-10 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-40"
@@ -242,6 +284,19 @@ function Page() {
       )}
       {answer && (
         <section aria-live="polite" className="space-y-4">
+          {answer.clarification_codes.length > 0 && (
+            <div className="rounded-lg border border-primary/30 p-4">
+              <h2 className="font-semibold">{c.clarify}</h2>
+              <ul className="mt-2 list-inside list-disc text-sm">
+                {answer.clarification_codes.map((code, index) => (
+                  <li key={`${code}-${index}`}>
+                    {c.clarifications[code as keyof typeof c.clarifications] ??
+                      answer.clarification_questions[index]}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <h2 className="font-semibold">{c.evidence}</h2>
           <p className="text-xs text-muted-foreground">
             {c.steps}: {answer.plan.map((x) => x.tool).join(" → ")}

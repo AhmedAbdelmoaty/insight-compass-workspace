@@ -48,6 +48,10 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
   const [cleanMissing, setCleanMissing] = useState(false);
   const [cleanDuplicates, setCleanDuplicates] = useState(false);
   const [result, setResult] = useState<ToolResult | null>(null);
+  const [cleanPreviewParameters, setCleanPreviewParameters] = useState<Record<
+    string,
+    unknown
+  > | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const format = (value: number | null | undefined) =>
@@ -108,7 +112,43 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
     setError("");
     setResult(null);
     try {
-      setResult(await api.runTool(dataset.id, dataset.sheet, kind, parameters));
+      const response = await api.runTool(dataset.id, dataset.sheet, kind, parameters);
+      setResult(response);
+      setCleanPreviewParameters(kind === "clean_dataset" ? parameters : null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : a.failed);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const exportCleaned = async () => {
+    if (
+      !cleanPreviewParameters ||
+      result?.tool !== "clean_dataset" ||
+      result.result.rows_after == null
+    )
+      return;
+    const approved = window.confirm(
+      a.confirmCleaning
+        .replace("{rows}", format(result.result.rows_after))
+        .replace("{source}", format(result.provenance.source_rows)),
+    );
+    if (!approved) return;
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await api.exportCleaned(dataset.id, {
+        sheet: dataset.sheet,
+        parameters: cleanPreviewParameters,
+        expected_rows_after: result.result.rows_after,
+        confirm: true,
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "analyst-cleaned.xlsx";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : a.failed);
     } finally {
@@ -344,7 +384,10 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
             <input
               type="checkbox"
               checked={cleanDuplicates}
-              onChange={(event) => setCleanDuplicates(event.target.checked)}
+              onChange={(event) => {
+                setCleanDuplicates(event.target.checked);
+                setResult(null);
+              }}
             />{" "}
             {a.removeDuplicates}
           </label>
@@ -352,7 +395,10 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
             <input
               type="checkbox"
               checked={cleanMissing}
-              onChange={(event) => setCleanMissing(event.target.checked)}
+              onChange={(event) => {
+                setCleanMissing(event.target.checked);
+                setResult(null);
+              }}
             />{" "}
             {a.removeMissing}
           </label>
@@ -521,7 +567,17 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
             </dl>
           )}
           {kind === "clean_dataset" && (
-            <p className="text-xs text-muted-foreground">{a.previewOnly}</p>
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">{a.previewOnly}</p>
+              <button
+                type="button"
+                disabled={busy || !cleanPreviewParameters}
+                onClick={() => void exportCleaned()}
+                className="min-h-10 rounded-lg border border-primary px-4 text-sm font-medium text-primary disabled:opacity-40"
+              >
+                {a.exportCleaned}
+              </button>
+            </div>
           )}
           {result.provenance.limitations.map((limitation) => (
             <p key={limitation} className="text-xs text-muted-foreground">

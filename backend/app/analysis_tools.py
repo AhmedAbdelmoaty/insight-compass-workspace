@@ -66,6 +66,18 @@ class CleanArgs(FilterArgs):
     drop_missing_in: list[str] = Field(default_factory=list, max_length=20)
 
 
+def clean_frame(frame: pd.DataFrame, args: CleanArgs) -> pd.DataFrame:
+    """Apply only user-selected row removals; never mutate the uploaded frame."""
+    data = _filter(frame, args.filters)
+    for name in args.drop_missing_in:
+        _column(data, name)
+    if args.drop_duplicates:
+        data = data.drop_duplicates()
+    if args.drop_missing_in:
+        data = data.dropna(subset=args.drop_missing_in)
+    return data.copy()
+
+
 SCHEMAS: dict[str, type[StrictArgs]] = {
     "inspect_dataset": StrictArgs,
     "check_data_quality": StrictArgs,
@@ -266,11 +278,6 @@ def run_tool(frame: pd.DataFrame, tool: str, parameters: dict[str, Any] | None =
         result = {"findings": facts[:10], "method": "deterministic quality rules; no business interpretation"}
     else:  # clean_dataset: preview only; originals are immutable.
         before = len(data)
-        if args.drop_duplicates:
-            data = data.drop_duplicates()
-        for name in args.drop_missing_in:
-            _column(data, name)
-        if args.drop_missing_in:
-            data = data.dropna(subset=args.drop_missing_in)
+        data = clean_frame(frame, args)
         result = {"rows_before": before, "rows_after": len(data), "removed_rows": before - len(data), "preview_only": True}
     return {"tool": tool, "result": result, "provenance": {"source_rows": source_rows, "filtered_rows": rows, "filters": [f.model_dump() for f in filters], "missing_treatment": "Excluded only where the calculation requires a value", "unit": "Unspecified; confirm source metadata", "limitations": limitations}}

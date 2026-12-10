@@ -28,7 +28,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.app.agent import WorkflowRequest, execute_workflow
 from backend.app.ai_provider import provider_state
-from backend.app.analysis_tools import SCHEMAS, ToolError, run_tool
+from backend.app.analysis_tools import (
+    SCHEMAS,
+    CleanArgs,
+    ToolError,
+    clean_frame,
+    run_tool,
+)
 from backend.app.excel_report import build_report
 from backend.app.insights import discover
 from backend.app.knowledge import retrieve
@@ -77,6 +83,13 @@ class InsightRequest(BaseModel):
 class ReportRequest(InsightRequest):
     metric: str
     include_data: bool = True
+
+
+class CleanExportRequest(BaseModel):
+    sheet: str | None = None
+    parameters: dict
+    expected_rows_after: int
+    confirm: bool = False
 
 
 def _dataset_dir(dataset_id: str) -> Path:
@@ -441,6 +454,71 @@ def power_bi_guidance(dataset_id: str, sheet: str | None = Query(default=None), 
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"dataset_id": dataset_id, "sheet": chosen, **result}
+
+
+@app.post("/datasets/{dataset_id}/cleaned.xlsx")
+def export_cleaned_dataset(dataset_id: str, request: CleanExportRequest) -> StreamingResponse:
+    """Export an explicitly confirmed derived workbook; never overwrite the original."""
+    if not request.confirm:
+        raise HTTPException(422, "Confirm the cleaning preview before export")
+    path, meta = _metadata(dataset_id)
+    try:
+        frame, chosen = _load_frame(path, meta, request.sheet)
+        preview = run_tool(frame, "clean_dataset", request.parameters)["result"]
+        if preview["rows_after"] != request.expected_rows_after:
+            raise HTTPException(409, "Cleaning preview changed; review it again")
+        args = CleanArgs.model_validate(request.parameters)
+        cleaned = clean_frame(frame, args)
+    except (ValueError, ToolError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    output = BytesIO()
+    book = xlsxwriter.Workbook(output, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False})
+    try:
+        heading = book.add_format({"bold": True, "font_color": "#FFFFFF", "bg_color": "#17324D"})
+        date_format = book.add_format({"num_format": "yyyy-mm-dd hh:mm"})
+        sheet = book.add_worksheet("Cleaned data")
+        sheet.freeze_panes(1, 0)
+        for col, name in enumerate(cleaned.columns):
+            sheet.write_string(0, col, str(name), heading)
+        for row_index, record in enumerate(cleaned.itertuples(index=False, name=None), start=1):
+            for col, value in enumerate(record):
+                if pd.isna(value):
+                    continue
+                if isinstance(value, (pd.Timestamp, datetime, date)):
+                    stamp = pd.Timestamp(value)
+                    if stamp.tzinfo is not None:
+                        stamp = stamp.tz_convert("UTC").tz_localize(None)
+                    sheet.write_datetime(row_index, col, stamp, date_format)
+                elif isinstance(value, numbers.Real):
+                    number = float(value)
+                    if not math.isfinite(number):
+                        raise HTTPException(422, "Non-finite values cannot be exported")
+                    sheet.write_number(row_index, col, number)
+                else:
+                    sheet.write_string(row_index, col, str(value))
+        summary = book.add_worksheet("Cleaning summary")
+        summary_rows = [
+            ("Source file", meta["name"]), ("Source sheet", chosen or "CSV"),
+            ("Rows before cleaning", preview["rows_before"]),
+            ("Rows after cleaning", preview["rows_after"]),
+            ("Rows removed", preview["removed_rows"]),
+            ("Remove duplicates", "Yes" if args.drop_duplicates else "No"),
+            ("Drop missing in", ", ".join(args.drop_missing_in) or "None"),
+            ("Exact filters", str([item.model_dump() for item in args.filters])),
+            ("Scope", "Parsed values only; source workbook features are not copied"),
+        ]
+        for row_index, (label, value) in enumerate(summary_rows):
+            summary.write_string(row_index, 0, label, heading)
+            if isinstance(value, int):
+                summary.write_number(row_index, 1, value)
+            else:
+                summary.write_string(row_index, 1, str(value))
+        summary.set_column(0, 0, 23)
+        summary.set_column(1, 1, 85)
+    finally:
+        book.close()
+    output.seek(0)
+    return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="analyst-cleaned.xlsx"'})
 
 
 @app.get("/datasets/{dataset_id}/export.xlsx")

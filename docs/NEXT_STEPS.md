@@ -1,7 +1,10 @@
-# Next steps
+# Next session: activate the approved AI provider
 
-1. Connect the new analytical tools and evidence-based insights to bilingual dataset UI controls; add metric-unit definitions before presenting ratios as business KPIs.
-2. Extend the new workbook export with selected computed analysis results and chart context; preserve the original and keep untrusted text inert.
-3. Confirm Lovable gateway contract and approved data-sharing policy, then implement the server-side adapter with timeouts and bounded tool calls. Do not enable UI until it is verified.
-4. Defer visual acceptance to owner return: true 320px and 375px widths, English/Arabic keyboard use, wide-table navigation, and reduced motion.
-5. Define retention and add authentication, per-user dataset isolation, and rate limits before public deployment.
+1. Obtain the authoritative Lovable gateway contract: server endpoint, authentication, model ID, structured request/response shape, tool-call format if supported, usage fields, error and timeout behavior. The current project does not establish these. Do not infer them from generic OpenAI examples.
+2. Approve a privacy policy for external model context. Uploaded rows stay local. Decide whether the question, computed aggregates, column/group labels, and retrieved guidance may leave the backend. The current context builder redacts labels by default and limits size, but no external call is wired.
+3. Set `LOVABLE_API_KEY` in Lovable-managed server Secrets and `ANALYST_AI_MODEL` in server configuration. Do not use `VITE_` variables for either. Keep `VITE_API_BASE_URL` as the local frontend-to-backend URL only. A key alone does not activate calls.
+4. Implement the single approved server-side adapter behind `AnalysisProvider`, using `ProviderRequest`, `complete_with_provider`, and `validate_provider_reply`. Keep the deterministic tool registry authoritative, cap model/tool iterations, and surface safe availability/errors. Add explicit external-transmission consent before enabling it.
+5. Run one consented live smoke test with a nonprivate fixture, then test a real uploaded dataset end to end in both modes. Verify analytical claims against computed evidence, Arabic/English/RTL, cleaning confirmation, export integrity, and 320px/375px visual layout without changing the product identity.
+6. Before public access, add authentication, per-user dataset isolation, retention controls, and rate limits. The present service is local single-user only.
+
+Run locally from the repository root with `& .\scripts\dev.ps1`. If needed, first run `bun install --frozen-lockfile` and `& .\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt` in the existing environment. No provider call should be attempted until steps 1–4 are complete.

@@ -142,6 +142,28 @@ export type WorkflowResponse = {
   thinking_prompts: string[];
   interpretation: null;
   limitations: string[];
+  clarification_questions: string[];
+  clarification_codes: string[];
+  story: {
+    question: string;
+    executive_summary: null;
+    findings: {
+      kind: string;
+      evidence_id: string;
+      values: Record<string, unknown>;
+      classification: "computed_fact";
+    }[];
+    chart_specs: {
+      type: string;
+      evidence_id: string;
+      category: string;
+      value: string;
+      limit: number;
+    }[];
+    limitations: string[];
+    clarification_questions: string[];
+    interpretation_status: "deterministic_evidence_only";
+  };
 };
 
 export const api = {
@@ -192,6 +214,30 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ sheet, tool, parameters }),
     }),
+  async exportCleaned(
+    id: string,
+    input: {
+      sheet: string | null;
+      parameters: Record<string, unknown>;
+      expected_rows_after: number;
+      confirm: true;
+    },
+  ): Promise<Blob> {
+    if (!API_BASE_URL) throw new ApiError(0, "API base URL is not configured");
+    const response = await fetch(
+      `${API_BASE_URL}/datasets/${encodeURIComponent(id)}/cleaned.xlsx`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      },
+    );
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new ApiError(response.status, body?.detail ?? "Cleaned export failed");
+    }
+    return response.blob();
+  },
   discoverInsights: (
     id: string,
     input: {
@@ -240,6 +286,12 @@ export const api = {
       question: string;
       mode: "analyst" | "thinking";
       steps: { tool: string; parameters: Record<string, unknown> }[];
+      metric?: string | null;
+      group_by?: string | null;
+      date_column?: string | null;
+      aggregation?: "count" | "sum" | "mean" | null;
+      business_context?: string | null;
+      previous_questions?: string[];
     },
   ) =>
     apiRequest<WorkflowResponse>(`/datasets/${encodeURIComponent(id)}/workflow`, {
