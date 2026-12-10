@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { FileSpreadsheet, History, Plus } from "lucide-react";
+import { FileSpreadsheet, History, Plus, LayoutDashboard, MessageSquare } from "lucide-react";
 import { ChatComposer } from "@/components/workspace/ChatComposer";
 import { AnalysisResult } from "@/components/workspace/AnalysisResult";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -52,8 +52,12 @@ function ConversationPage() {
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [workspaceView, setWorkspaceView] = useState<"chat" | "dashboard">("chat");
   const endRef = useRef<HTMLDivElement>(null);
   const active = threads.find((thread) => thread.id === activeId) ?? threads[0] ?? initialThread;
+
+  const latestAnalysis = [...active.messages].reverse().find((message) => message.analysis);
+  const dashboardAnalysis = latestAnalysis?.analysis;
 
   useEffect(() => {
     try {
@@ -105,6 +109,7 @@ function ConversationPage() {
       [{ id, title: c.newAnalysis, dataset: null, messages: [] }, ...current].slice(0, 10),
     );
     setActiveId(id);
+    setWorkspaceView("chat");
     setError("");
     setShowHistory(false);
   };
@@ -122,9 +127,10 @@ function ConversationPage() {
       window.sessionStorage.setItem(ACTIVE_DATASET_KEY, profile.id);
       setThreads((current) =>
         current.map((thread) =>
-          thread.id === threadId ? { ...thread, dataset: profile, title: file.name } : thread,
+          thread.id === threadId ? { ...thread, dataset: profile, title: file.name, messages: [] } : thread,
         ),
       );
+      setWorkspaceView("chat");
       addMessage(threadId, { role: "assistant", text: c.fileReady, profile });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : c.uploadFailed);
@@ -322,6 +328,28 @@ function ConversationPage() {
             <Plus className="size-4" />
           </button>
         </div>
+        {active.dataset && (
+          <nav className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2" aria-label={locale === "ar" ? "مساحة التحليل" : "Analysis workspace"}>
+            <button type="button" onClick={() => setWorkspaceView("chat")} aria-pressed={workspaceView === "chat"} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${workspaceView === "chat" ? "bg-primary/10 text-primary font-medium" : "hover:bg-muted"}`}>
+              <MessageSquare className="size-4" />{locale === "ar" ? "المساعد الذكي" : "AI Assistant"}
+            </button>
+            <button type="button" onClick={() => setWorkspaceView("dashboard")} aria-pressed={workspaceView === "dashboard"} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${workspaceView === "dashboard" ? "bg-primary/10 text-primary font-medium" : "hover:bg-muted"}`}>
+              <LayoutDashboard className="size-4" />{locale === "ar" ? "لوحة التحليل" : "Dashboard"}
+            </button>
+          </nav>
+        )}
+        {workspaceView === "dashboard" && active.dataset ? (
+          <div className="flex-1 overflow-y-auto bg-muted/20 p-4 sm:p-6">
+            <div className="mx-auto max-w-[1600px] space-y-5">
+              <header className="flex flex-wrap items-center justify-between gap-3">
+                <div><h1 className="text-2xl font-semibold">{locale === "ar" ? "لوحة التحليل" : "Analysis dashboard"}</h1><p className="text-sm text-muted-foreground" dir="auto">{active.dataset.name}</p></div>
+                <button type="button" disabled={busy} onClick={() => void send(locale === "ar" ? "أنشئ لوحة تحليل شاملة للبيانات مع أهم المؤشرات والاستنتاجات" : "Create a comprehensive dashboard with relevant KPIs, charts and insights")} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">{locale === "ar" ? "إنشاء تحليل" : "Generate analysis"}</button>
+              </header>
+              {busy && <p role="status" className="text-sm text-muted-foreground">{c.working}</p>}
+              {dashboardAnalysis ? <AnalysisResult key={latestAnalysis?.id} analysis={dashboardAnalysis} dashboard /> : <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">{locale === "ar" ? "أنشئ تحليلًا لعرض النتائج هنا." : "Generate an analysis to view results here."}</p>}
+            </div>
+          </div>
+        ) : (
         <div className="flex-1 overflow-y-auto px-3 py-5 sm:px-6">
           <div className="mx-auto max-w-3xl space-y-5">
             {active.messages.length === 0 && (
@@ -454,6 +482,7 @@ function ConversationPage() {
             <div ref={endRef} />
           </div>
         </div>
+        )}
         <div className="shrink-0 border-t border-border bg-background px-3 py-3 sm:px-6">
           <div className="mx-auto max-w-3xl space-y-2">
             {status?.calls_enabled && active.dataset && (
