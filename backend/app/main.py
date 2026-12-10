@@ -49,7 +49,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"^http://(localhost|127\.0\.0\.1)(:\d+)?$",
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
 )
 
@@ -324,6 +324,12 @@ def get_dataset(dataset_id: str, sheet: str | None = Query(default=None)) -> dic
 def download_original(dataset_id: str) -> FileResponse:
     path, meta = _metadata(dataset_id)
     return FileResponse(path / f"original.{meta['format']}", filename=meta["name"])
+
+
+@app.delete("/datasets/{dataset_id}", status_code=204)
+def delete_dataset(dataset_id: str) -> None:
+    path = _dataset_dir(dataset_id)
+    shutil.rmtree(path)
 
 
 @app.post("/datasets/{dataset_id}/analyze")

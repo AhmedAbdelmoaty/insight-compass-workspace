@@ -100,3 +100,13 @@ def test_workbook_expansion_limit_and_local_host_boundary(tmp_path, monkeypatch)
     monkeypatch.setattr(main, "MAX_UNCOMPRESSED_BYTES", 100)
     assert api.post("/datasets", files={"file": ("expanded.xlsx", payload.getvalue())}).status_code == 422
     assert api.get("/health", headers={"host": "public.example"}).status_code == 400
+
+
+def test_user_requested_deletion_is_limited_to_one_dataset(tmp_path, monkeypatch):
+    api = client(tmp_path, monkeypatch)
+    first = api.post("/datasets", files={"file": ("first.csv", b"value\n1\n")}).json()["id"]
+    second = api.post("/datasets", files={"file": ("second.csv", b"value\n2\n")}).json()["id"]
+    assert api.delete(f"/datasets/{first}").status_code == 204
+    assert api.get(f"/datasets/{first}").status_code == 404
+    assert api.get(f"/datasets/{second}").status_code == 200
+    assert api.delete("/datasets/not-a-uuid").status_code == 404

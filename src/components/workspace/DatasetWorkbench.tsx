@@ -26,6 +26,7 @@ export function DatasetWorkbench() {
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [calculating, setCalculating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<unknown | null>(null);
   const number = new Intl.NumberFormat(locale === "ar" ? "ar-EG" : "en-US", {
@@ -107,6 +108,22 @@ export function DatasetWorkbench() {
     }
   };
 
+  const deleteCurrent = async () => {
+    if (!dataset || !window.confirm(t.dataset.deleteConfirm)) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await api.deleteDataset(dataset.id);
+      window.sessionStorage.removeItem(ACTIVE_DATASET_KEY);
+      setDataset(null);
+      setAnalysis(null);
+    } catch (cause) {
+      setError(cause);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const typeLabel = (kind: string) =>
     kind === "number"
       ? t.dataset.typeNumber
@@ -178,6 +195,14 @@ export function DatasetWorkbench() {
                 <Download className="size-4" aria-hidden />
                 {t.dataset.export}
               </a>
+              <button
+                type="button"
+                onClick={() => void deleteCurrent()}
+                disabled={deleting || loading || calculating || uploading}
+                className="min-h-10 rounded-lg border border-destructive/40 px-3 text-sm font-medium text-destructive hover:bg-destructive/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-40"
+              >
+                {deleting ? t.dataset.deleting : t.dataset.delete}
+              </button>
             </div>
           </div>
 

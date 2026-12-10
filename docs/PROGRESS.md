@@ -76,3 +76,8 @@ Run locally from the repository root in separate PowerShell terminals: `& .\back
 
 - Added a validated equal-width numeric histogram tool with fixed-value and empty-data handling, plus user-facing distribution chart/table. Added paired numeric variance controls and output (actual minus target) in the bilingual dataset workspace.
 - Focused numerical fixtures cover bin totals, fixed values, missing pairs, and invalid bin counts. Ruff, TypeScript, targeted ESLint, and a consolidated production build passed. Visual acceptance remains deferred.
+
+## Local privacy control
+
+- Added an explicit delete action in the dataset page with bilingual confirmation. `DELETE /datasets/{id}` removes only the UUID-scoped local upload directory; the browser clears the active ID after success. The API client now accepts 204 No Content.
+- Focused API test verified one dataset is removed while another remains and invalid IDs are rejected. Ruff, TypeScript, and targeted ESLint passed. This is a local control, not a retention policy or multi-user isolation.

@@ -28,5 +28,6 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     const detail = await res.json().catch(() => null);
     throw new ApiError(res.status, detail?.detail ?? res.statusText);
   }
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }

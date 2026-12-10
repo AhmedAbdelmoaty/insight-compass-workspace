@@ -169,6 +169,8 @@ export const api = {
     apiRequest<DatasetProfile>(
       `/datasets/${encodeURIComponent(id)}${sheet ? `?sheet=${encodeURIComponent(sheet)}` : ""}`,
     ),
+  deleteDataset: (id: string) =>
+    apiRequest<void>(`/datasets/${encodeURIComponent(id)}`, { method: "DELETE" }),
   analyzeDataset: (
     id: string,
     input: {

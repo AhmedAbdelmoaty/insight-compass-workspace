@@ -89,6 +89,10 @@ export const translations = {
       noGroups: "There are no values to chart for this selection.",
       download: "Download original file",
       export: "Download analysis workbook",
+      delete: "Delete dataset",
+      deleting: "Deleting…",
+      deleteConfirm:
+        "Delete this uploaded dataset and its original file from the local service? This cannot be undone.",
       failed: "The dataset could not be loaded. Try the file again.",
       invalid: "Check the file contents and column headers, then try again.",
       tooLarge: "The file exceeds the 10 MB limit.",
@@ -428,6 +432,10 @@ export const translations = {
       noGroups: "لا توجد قيم قابلة للرسم لهذا الاختيار.",
       download: "تنزيل الملف الأصلي",
       export: "تنزيل مصنف التحليل",
+      delete: "حذف مجموعة البيانات",
+      deleting: "جارٍ الحذف…",
+      deleteConfirm:
+        "هل تريد حذف مجموعة البيانات هذه وملفها الأصلي من الخدمة المحلية؟ لا يمكن التراجع عن ذلك.",
       failed: "تعذر تحميل مجموعة البيانات. جرّب الملف مرة أخرى.",
       invalid: "تحقق من محتوى الملف وعناوين الأعمدة ثم أعد المحاولة.",
       tooLarge: "يتجاوز الملف حد 10 ميجابايت.",
