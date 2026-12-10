@@ -96,3 +96,96 @@ class GeminiProvider:
             usage_input_tokens=usage.prompt_token_count if usage else None,
             usage_output_tokens=usage.candidates_token_count if usage else None,
         )
+
+
+class GroqProvider:
+    """Use the same bounded context and tool contract through Groq."""
+    def __init__(self):
+        self._key = setting("GROQ_API_KEY")
+        self._model = setting("GROQ_MODEL") or "openai/gpt-oss-120b"
+
+    async def complete(self, request: ProviderRequest) -> ProviderReply:
+        if not self._key:
+            raise ProviderUnavailable("Groq API key is not configured")
+        context = {key: value for key, value in request.context.items() if key != "instruction"}
+        payload = json.dumps(context, ensure_ascii=False, allow_nan=False)
+        if len(payload.encode("utf-8")) > 48_000:
+            raise InvalidProviderResponse("AI context exceeded its size limit")
+        declaration = TOOL.function_declarations[0]
+        body = {
+            "model": self._model,
+            "messages": [
+                {"role": "system", "content": str(request.context.get("instruction", "")) + "\nAnswer in the user's requested language. Use only computed evidence. Do not invent figures. Request up to three registered calculations when needed. Explain meaning, limitations and actionable recommendations."},
+                {"role": "user", "content": payload},
+            ],
+            "max_completion_tokens": request.max_output_tokens,
+        }
+        if request.allow_tool:
+            body["tools"] = [{"type": "function", "function": {
+                "name": "analyze_data", "description": declaration.description,
+                "parameters": declaration.parameters_json_schema,
+            }}]
+            body["tool_choice"] = "auto"
+        try:
+            async with asyncio.timeout(22):
+                async with httpx.AsyncClient(timeout=20) as client:
+                    response = await client.post(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {self._key}"},
+                        json=body,
+                    )
+            if response.status_code != 200:
+                raise ProviderUnavailable(f"Groq request failed (HTTP {response.status_code})")
+            data = response.json()
+            message = data["choices"][0]["message"]
+            answer = message.get("content") or ""
+            calls = []
+            for call in (message.get("tool_calls") or [])[:3]:
+                function = call.get("function", {})
+                if request.allow_tool and function.get("name") == "analyze_data":
+                    args = json.loads(function["arguments"])
+                    if isinstance(args, dict):
+                        calls.append(args)
+            if not answer.strip() and not calls:
+                raise InvalidProviderResponse("Groq returned no usable answer")
+            usage = data.get("usage") or {}
+            return ProviderReply(
+                answer=answer.strip()[:6000] or None,
+                tool_call=calls[0] if len(calls) == 1 else None,
+                tool_calls=calls if len(calls) > 1 else [],
+                usage_input_tokens=usage.get("prompt_tokens"),
+                usage_output_tokens=usage.get("completion_tokens"),
+            )
+        except (httpx.TransportError, OSError, TimeoutError) as exc:
+            raise ProviderUnavailable("Groq connection failed or timed out") from exc
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise InvalidProviderResponse("Groq returned an invalid answer") from exc
+
+
+class ResilientProvider:
+    """Keep a successful fallback for the remainder of the current workflow."""
+    def __init__(self):
+        self._gemini = GeminiProvider()
+        self._groq = GroqProvider()
+        self._use_groq = bool(setting("GROQ_API_KEY")) and (
+            setting("ANALYST_AI_PROVIDER") == "groq" or not setting("GEMINI_API_KEY") or not setting("ANALYST_AI_MODEL")
+        )
+
+    async def complete(self, request: ProviderRequest) -> ProviderReply:
+        primary, backup = (self._groq, self._gemini) if self._use_groq else (self._gemini, self._groq)
+        try:
+            async with asyncio.timeout(25):
+                return await primary.complete(request)
+        except (ProviderUnavailable, InvalidProviderResponse, TimeoutError) as exc:
+            if backup is self._groq and not setting("GROQ_API_KEY"):
+                raise ProviderUnavailable("Gemini unavailable; Groq is not configured") from exc
+            if backup is self._gemini and not (setting("GEMINI_API_KEY") and setting("ANALYST_AI_MODEL")):
+                raise ProviderUnavailable("Groq unavailable; Gemini is not configured") from exc
+            logger.warning("AI primary unavailable; trying configured backup")
+            try:
+                async with asyncio.timeout(25):
+                    reply = await backup.complete(request.model_copy(update={"model": setting("ANALYST_AI_MODEL") or request.model}))
+            except TimeoutError as timeout:
+                raise ProviderUnavailable("AI backup timed out") from timeout
+            self._use_groq = backup is self._groq
+            return reply
