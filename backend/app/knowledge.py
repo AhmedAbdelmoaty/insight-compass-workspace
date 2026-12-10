@@ -21,14 +21,92 @@ TOPICS = [
     {"id": "learning", "tags": "learning development training completion assessment", "guidance": "Questions: who completes training and what outcomes change? Completion rate = completed learners / eligible learners. Define eligibility and cohort; pre/post changes alone do not prove training caused improvement.", "source": "project-recommendation"},
 ]
 
+TOPICS.extend([
+    {
+        "id": "dax_filter_context", "tags": "dax calculate filter context measure power bi",
+        "guidance": "CALCULATE evaluates an expression under a modified filter context. Specify which filters should remain or be removed when defining a percentage-of-total measure; test the measure under slicers.",
+        "questions": ["Which filters should affect numerator and denominator?", "Should the measure respond to slicers?"],
+        "required_data": ["Fact table", "dimension keys", "measure definition"],
+        "method": "Define an explicit measure and verify its result under multiple filter contexts.",
+        "assumptions": ["The model relationships and row grain are known."],
+        "common_mistake": "Removing every filter when only one category filter should be removed.",
+        "tools": ["calculate_kpis", "analyze_contribution"],
+        "source": "https://learn.microsoft.com/en-us/dax/calculate-function-dax/",
+        "verification": "directly_verified_2026-12-10",
+    },
+    {
+        "id": "dax_safe_division", "tags": "dax divide denominator ratio percentage power bi",
+        "guidance": "Use a measure with DIVIDE for ratios whose denominator may be zero or blank. Define the population and filter context for both inputs before formatting a result as a percentage.",
+        "questions": ["What is the eligible denominator?", "Should zero yield blank or a defined alternative?"],
+        "required_data": ["Numerator measure", "denominator measure", "filter definition"],
+        "method": "Compute numerator and denominator as separate validated measures, then divide.",
+        "assumptions": ["Both measures describe comparable populations and periods."],
+        "common_mistake": "Averaging row percentages instead of dividing aggregate totals.",
+        "tools": ["calculate_kpis", "analyze_contribution"],
+        "source": "https://learn.microsoft.com/en-us/power-bi/guidance/dax-divide-function-operator",
+        "verification": "directly_verified_2026-12-10",
+    },
+    {
+        "id": "power_query_profile", "tags": "power query profile quality distribution missing empty errors",
+        "guidance": "Check column quality, distribution, and profile before transformation. Power Query may profile only the first 1,000 rows by default; switch to the entire dataset when validating overall quality.",
+        "questions": ["Is the preview representative of all rows?", "Are errors or empty values concentrated?"],
+        "required_data": ["Full source table", "column types", "row count"],
+        "method": "Compare profile scope and source count before cleaning.",
+        "assumptions": ["The full dataset is accessible and profiling scope is explicit."],
+        "common_mistake": "Treating a 1,000-row preview profile as a full-dataset result.",
+        "tools": ["check_data_quality", "inspect_dataset"],
+        "source": "https://learn.microsoft.com/en-us/power-query/data-profiling-tools",
+        "verification": "directly_verified_2026-12-10",
+    },
+    {
+        "id": "excel_lookup", "tags": "excel xlookup lookup key match",
+        "guidance": "XLOOKUP is useful for key-based lookup and defaults to exact matching. Check key uniqueness and the intended missing-match behavior before using it as a join substitute.",
+        "questions": ["Is the lookup key unique?", "What should happen when no match exists?"],
+        "required_data": ["Lookup key", "lookup range", "return range"],
+        "method": "Validate keys, then perform an exact-match lookup.",
+        "assumptions": ["The key identifies the intended record."],
+        "common_mistake": "Accepting the first of multiple matching records without detecting duplicates.",
+        "tools": ["check_data_quality"],
+        "source": "https://support.microsoft.com/en-us/excel/look-up-values-with-vlookup-index-or-match",
+        "verification": "directly_verified_2026-12-10",
+    },
+    {
+        "id": "excel_conditional_sum", "tags": "excel sumifs conditional sum filter criteria",
+        "guidance": "SUMIFS adds values that meet multiple criteria. Ensure the sum and criteria ranges align and that the metric is additive before interpreting totals.",
+        "questions": ["Are the ranges aligned?", "Is summing this metric meaningful?"],
+        "required_data": ["Numeric sum range", "criteria ranges", "criteria"],
+        "method": "Apply each condition, then sum eligible numeric values.",
+        "assumptions": ["The source range has consistent row grain."],
+        "common_mistake": "Summing rates or percentages instead of a numerator and denominator.",
+        "tools": ["filter_data", "group_and_aggregate"],
+        "source": "https://support.microsoft.com/en-us/excel/sum-values-based-on-multiple-conditions",
+        "verification": "directly_verified_2026-12-10",
+    },
+    {
+        "id": "outlier_investigation", "tags": "outlier anomaly distribution remove statistical",
+        "guidance": "An outlier flag is a prompt to investigate data quality, process changes, or a meaningful extreme observation. Do not automatically delete flagged values.",
+        "questions": ["Is this a recording error or a real event?", "How sensitive is the conclusion to this value?"],
+        "required_data": ["Numeric observations", "measurement context"],
+        "method": "Flag candidate values, inspect provenance, and compare results with and without them.",
+        "assumptions": ["The rule is appropriate for the distribution and sample size."],
+        "common_mistake": "Treating a threshold flag as proof that an observation is invalid.",
+        "tools": ["detect_outliers", "describe_column"],
+        "source": "https://itl.nist.gov/div898/handbook/eda/section3/eda35h.htm",
+        "verification": "directly_verified_2026-12-10",
+    },
+])
 
-def retrieve(query: str, limit: int = 3) -> list[dict]:
+
+def retrieve(query: str, limit: int = 3, *, tools: list[str] | None = None, columns: list[str] | None = None) -> list[dict]:
     terms = set(re.findall(r"[a-z0-9_]+", query.lower()))
+    context_terms = set(re.findall(r"[a-z0-9_]+", " ".join((tools or []) + (columns or [])).lower()))
     scored = []
     for topic in TOPICS:
         tags = set(topic["tags"].split()) | {topic["id"]}
-        score = len(terms & tags)
+        score = 2 * len(terms & tags) + len(context_terms & tags)
+        if tools:
+            score += 2 * len(set(tools) & set(topic.get("tools", [])))
         if score:
             scored.append((score, topic))
     scored.sort(key=lambda item: (-item[0], item[1]["id"]))
-    return [topic for _, topic in scored[: min(max(limit, 0), 5)]]
+    return [{**topic, "verification": topic.get("verification", "project_recommendation" if topic["source"] == "project-recommendation" else "source_link_not_reverified_this_session")} for _, topic in scored[: min(max(limit, 0), 5)]]

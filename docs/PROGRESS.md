@@ -54,3 +54,8 @@ Run locally from the repository root in separate PowerShell terminals: `& .\back
 - Added a configurable `/datasets/{id}/report.xlsx` endpoint and bilingual Excel page. Users choose a numeric metric, optional group/date fields, workbook sheet, and whether to include parsed source data. The new workbook contains Overview, Data quality, Computed insights, optional Group summary and Monthly trend with charts, and optional Parsed data.
 - Workbook calculations reuse validated tools and insight rules. XlsxWriter writes untrusted strings as strings with formula/URL conversion disabled. The source file is unchanged; source formulas, formatting, macros, and unsupported features are explicitly not preserved.
 - Focused XLSX integrity tests passed, including calculation checks, formula-like text, and original-file preservation. Ruff, TypeScript, targeted ESLint, and one production build passed. Visual acceptance remains deferred.
+
+## Knowledge retrieval slice
+
+- Added structured runtime modules for DAX filter context and safe division, Power Query profiling, Excel lookup and conditional sums, and outlier investigation. Each has operational questions, required inputs, method, assumptions, common mistake, tool mapping, source URL, and direct verification status. Existing project-specific guidance is labeled separately.
+- Retrieval now weights the user question, selected tools, and dataset column names; the bounded workflow uses that context. Focused retrieval/workflow tests and Ruff passed. No embedding service or new dependency was added.

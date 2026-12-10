@@ -24,7 +24,7 @@ class WorkflowRequest(BaseModel):
 
 
 def execute_workflow(frame: pd.DataFrame, request: WorkflowRequest) -> dict:
-    knowledge = retrieve(request.question)
+    knowledge = retrieve(request.question, tools=[step.tool for step in request.steps], columns=list(frame.columns))
     evidence = []
     for step in request.steps:
         evidence.append(run_tool(frame, step.tool, step.parameters))

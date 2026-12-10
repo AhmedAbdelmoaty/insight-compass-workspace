@@ -12,6 +12,9 @@ def test_retrieval_is_relevant_and_bounded():
     assert retrieve("Power BI DAX star schema")[0]["id"] == "power_bi"
     assert len(retrieve("sales finance hr operations marketing", limit=2)) == 2
     assert retrieve("unrelatedtoken") == []
+    scoped = retrieve("How should I handle a blank denominator in DAX?", tools=["analyze_contribution"])
+    assert any(item["id"] == "dax_safe_division" for item in scoped)
+    assert all("verification" in item for item in scoped)
 
 
 def test_bounded_workflow_contains_only_computed_evidence():
