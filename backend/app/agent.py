@@ -291,7 +291,7 @@ async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, pro
                 reply = await ask(False, tool_issue)
                 replies.append(reply)
         if not (reply.answer or reply.interpretations or reply.clarification_questions):
-            raise InvalidProviderResponse("Gemini returned no usable answer")
+            raise InvalidProviderResponse("AI provider returned no usable answer")
         output["ai_answer"] = reply.answer
         output["interpretation"] = [item.model_dump() for item in reply.interpretations]
         output["clarification_questions"] = reply.clarification_questions
@@ -305,7 +305,7 @@ async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, pro
         else:
             output["story"] = {**_story(output["evidence"], request.question, output["clarification_questions"]), "assumptions": output["assumptions"]}
         status = "failed"
-        output["limitations"] = [str(exc) if isinstance(exc, ProviderUnavailable) else "Gemini did not return a usable answer. Local calculations remain available."]
+        output["limitations"] = [str(exc) if isinstance(exc, ProviderUnavailable) else "AI provider did not return a usable answer. Local calculations remain available."]
     usage = {}
     for key in ("input_tokens", "output_tokens"):
         values = [getattr(reply, f"usage_{key}") for reply in replies]
