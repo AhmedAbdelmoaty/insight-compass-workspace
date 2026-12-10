@@ -19,7 +19,7 @@ def _local_settings() -> dict[str, str]:
         if not value or value.startswith("#") or "=" not in value:
             continue
         name, contents = value.split("=", 1)
-        if name.strip() in {"GEMINI_API_KEY", "ANALYST_AI_MODEL", "ANALYST_ALLOWED_ORIGINS", "ANALYST_TRUSTED_HOSTS"}:
+        if name.strip() in {"GEMINI_API_KEY", "GROQ_API_KEY", "GROQ_MODEL", "ANALYST_AI_PROVIDER", "ANALYST_AI_MODEL", "ANALYST_ALLOWED_ORIGINS", "ANALYST_TRUSTED_HOSTS"}:
             settings[name.strip()] = contents.strip().strip('"').strip("'")
     return settings
 
