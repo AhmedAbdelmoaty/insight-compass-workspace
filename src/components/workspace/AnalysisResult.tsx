@@ -15,7 +15,7 @@ import { useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { WorkflowResponse } from "@/lib/api/endpoints";
 
-export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
+export function AnalysisResult({ analysis, dashboard = false }: { analysis: WorkflowResponse; dashboard?: boolean }) {
   const [selectedGroup, setSelectedGroup] = useState("");
   const { t, locale } = useI18n();
   const c = t.chat;
@@ -46,9 +46,9 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
   const bins = distribution?.result.bins ?? [];
   const label = (text: string) => (text.length > 12 ? `${text.slice(0, 11)}…` : text);
   return (
-    <div className="space-y-4 text-sm">
+    <div className={dashboard ? "grid grid-cols-1 gap-4 text-sm xl:grid-cols-2 [&>div]:col-span-full [&>p]:col-span-full [&>section]:bg-card" : "space-y-4 text-sm"}>
       {analysis.ai_answer && (
-        <p dir="auto" className="whitespace-pre-wrap">
+        <p dir="auto" className={dashboard ? "whitespace-pre-wrap rounded-xl border border-border bg-card p-4" : "whitespace-pre-wrap"}>
           {analysis.ai_answer}
         </p>
       )}
@@ -64,7 +64,7 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
       {analysis.ai_status === "local_only" && (
         <p className="text-muted-foreground">{c.localOnly}</p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className={dashboard ? "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5 [&>span]:rounded-xl [&>span]:border [&>span]:border-border [&>span]:bg-card [&>span]:p-4 [&>span]:text-base [&>span]:font-medium" : "flex flex-wrap gap-2"}>
         {quality && (
           <>
             <span className="rounded-lg bg-muted px-3 py-1.5">
