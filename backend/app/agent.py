@@ -221,7 +221,7 @@ async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, pro
             context["available_fields"] = [{"alias": alias, "type": "number" if pd.api.types.is_numeric_dtype(frame[name]) else "date" if pd.api.types.is_datetime64_any_dtype(frame[name]) else "text"} for alias, name in aliases.items()]
             context["selected_fields"] = {"metric": reverse.get(request.metric), "group": reverse.get(request.group_by), "date": reverse.get(request.date_column), "aggregation": request.aggregation}
             context["allowed_tools"] = ["describe_column", "group_and_aggregate", "analyze_trends", "detect_outliers", "analyze_distribution", "analyze_correlation", "analyze_variance", "discover_insights"]
-            proposal = await propose_with_provider(provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model, max_output_tokens=450), timeout_seconds=28)
+            proposal = await propose_with_provider(provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model, max_output_tokens=450), timeout_seconds=200)
             step = _proposed_step(proposal, aliases)
             output["clarification_questions"] = []
             output["clarification_codes"] = []
@@ -240,7 +240,7 @@ async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, pro
         context["language"] = request.language
         if request.share_column_names:
             context["column_names"] = aliases
-        reply = await complete_with_provider(provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model), {item["evidence_id"] for item in output["evidence"]}, timeout_seconds=28)
+        reply = await complete_with_provider(provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model), {item["evidence_id"] for item in output["evidence"]}, timeout_seconds=200)
         output["interpretation"] = [item.model_dump() for item in reply.interpretations]
         output["clarification_questions"].extend(reply.clarification_questions)
         output["clarification_codes"].extend(["other"] * len(reply.clarification_questions))
