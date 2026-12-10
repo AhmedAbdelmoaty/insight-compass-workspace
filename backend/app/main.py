@@ -24,6 +24,8 @@ from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from backend.app.analysis_tools import SCHEMAS, ToolError, run_tool
+
 STORE_ROOT = Path(os.environ.get("ANALYST_DATA_DIR", Path(__file__).resolve().parents[1] / ".data"))
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
@@ -49,6 +51,12 @@ class AnalysisRequest(BaseModel):
     group_by: str
     operation: Literal["count", "sum", "mean"]
     metric: str | None = None
+
+
+class ToolRequest(BaseModel):
+    sheet: str | None = None
+    tool: str
+    parameters: dict = {}
 
 
 def _dataset_dir(dataset_id: str) -> Path:
@@ -334,3 +342,20 @@ def analyze_dataset(dataset_id: str, request: AnalysisRequest) -> dict:
         "source_rows": len(frame),
         "used_rows": int(frame[request.metric].notna().sum()) if request.operation != "count" else len(frame),
     }
+
+
+@app.get("/analysis/tools")
+def list_analysis_tools() -> dict:
+    return {"tools": [{"name": name, "parameters": schema.model_json_schema()} for name, schema in SCHEMAS.items()]}
+
+
+@app.post("/datasets/{dataset_id}/tools")
+def execute_analysis_tool(dataset_id: str, request: ToolRequest) -> dict:
+    path, meta = _metadata(dataset_id)
+    try:
+        frame, sheet = _load_frame(path, meta, request.sheet)
+        result = run_tool(frame, request.tool, request.parameters)
+    except (ValueError, ToolError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    result["provenance"].update({"dataset_id": dataset_id, "sheet": sheet})
+    return result
