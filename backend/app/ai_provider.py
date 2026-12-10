@@ -87,7 +87,7 @@ def provider_state() -> dict:
 def _private_result(tool: str, result: dict, *, share_labels: bool) -> dict:
     """Allow computed aggregates only; redact column/group labels by default."""
     safe: dict = {}
-    for key in ("rows", "non_missing", "missing", "distinct", "sum", "mean", "median", "min", "max", "std_sample", "paired_rows", "pearson_r", "outlier_count", "lower_bound", "upper_bound", "total_difference", "mean_difference", "total_groups", "used_rows", "rows_before", "rows_after", "removed_rows"):
+    for key in ("rows", "duplicate_rows", "non_missing", "missing", "distinct", "sum", "mean", "median", "min", "max", "std_sample", "paired_rows", "pearson_r", "outlier_count", "lower_bound", "upper_bound", "total_difference", "mean_difference", "total_groups", "used_rows", "rows_before", "rows_after", "removed_rows"):
         value = result.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             safe[key] = value
@@ -144,10 +144,10 @@ def build_private_context(question: str, evidence: list[dict], knowledge: list[d
 
 
 def validate_provider_reply(reply: ProviderReply, evidence_ids: set[str]) -> ProviderReply:
-    for item in reply.interpretations:
-        if not set(item.evidence_ids) <= evidence_ids:
-            raise InvalidProviderResponse("Provider referenced evidence outside this analysis")
-    return reply
+    valid = [item for item in reply.interpretations if set(item.evidence_ids) <= evidence_ids]
+    if reply.interpretations and not valid and not reply.clarification_questions:
+        raise InvalidProviderResponse("Provider referenced evidence outside this analysis")
+    return reply.model_copy(update={"interpretations": valid})
 
 
 async def complete_with_provider(provider: AnalysisProvider, request: ProviderRequest, evidence_ids: set[str], *, timeout_seconds: float = 200.0) -> ProviderReply:
