@@ -89,11 +89,18 @@ class GeminiProvider:
         )
 
     async def complete(self, request: ProviderRequest) -> ProviderReply:
-        reply = await self._generate(
-            request,
-            ProviderReply,
+        try:
+            reply = await self._generate(
+                request,
+                ProviderReply,
             "Answer the user directly, including dataset meaning when asked. Return evidence-backed observations as hypotheses where inferred, recommendations, limitations, or clarification questions. Each interpretation must cite existing evidence IDs. Use numbers only when directly supported by computed evidence; never invent numbers. Answer naturally and directly, without internal tool names or evidence IDs in the prose. Respond in the language specified by context.language. Suggest cleaning choices only as recommendations requiring confirmation; never claim cleaning ran.",
         )
+        except InvalidProviderResponse:
+            # A malformed structured response gets one fresh generation.
+            reply = await self._generate(
+                request, ProviderReply,
+                "Return valid JSON matching the response schema. Answer the question directly using computed evidence and existing evidence IDs. Do not invent facts."
+            )
         reply.usage_input_tokens = self._input_tokens if self._usage_reported else None
         reply.usage_output_tokens = self._output_tokens if self._usage_reported else None
         return reply
