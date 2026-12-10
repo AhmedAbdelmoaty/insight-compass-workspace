@@ -47,6 +47,10 @@ export type AnalysisResult = {
 export type ToolResult = {
   tool: string;
   result: {
+    columns?: { name: string; type: string }[];
+    rows?: number;
+    missing_by_column?: Record<string, number>;
+    duplicate_rows?: number;
     groups?: { group: string; value: number; share_percent?: number }[];
     periods?: { period: string; value: number; growth_percent: number | null }[];
     total_groups?: number;
@@ -124,6 +128,17 @@ export type PowerBiGuidance = {
   power_query_checks: { column: string; missing_count: number; action: string }[];
   limitations: string[];
   sources: string[];
+};
+
+export type WorkflowResponse = {
+  mode: "analyst" | "thinking";
+  provider_state: "unconfigured";
+  plan: { step: number; tool: string; parameters: Record<string, unknown> }[];
+  knowledge: { id: string; guidance: string; source: string; verification: string }[];
+  evidence: ToolResult[];
+  thinking_prompts: string[];
+  interpretation: null;
+  limitations: string[];
 };
 
 export const api = {
@@ -213,4 +228,17 @@ export const api = {
     if (metric) query.set("metric", metric);
     return apiRequest<PowerBiGuidance>(`/datasets/${encodeURIComponent(id)}/power-bi?${query}`);
   },
+  runWorkflow: (
+    id: string,
+    input: {
+      sheet: string | null;
+      question: string;
+      mode: "analyst" | "thinking";
+      steps: { tool: string; parameters: Record<string, unknown> }[];
+    },
+  ) =>
+    apiRequest<WorkflowResponse>(`/datasets/${encodeURIComponent(id)}/workflow`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
 };

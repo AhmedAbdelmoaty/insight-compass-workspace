@@ -29,9 +29,12 @@ def execute_workflow(frame: pd.DataFrame, request: WorkflowRequest) -> dict:
     for step in request.steps:
         evidence.append(run_tool(frame, step.tool, step.parameters))
     prompts = ["What decision will this analysis inform?", "Which metric definition and time window should be used?"] if request.mode == "thinking" else []
+    if not request.steps:
+        prompts.append("Choose an analytical operation and relevant columns to calculate evidence.")
     return {
         "mode": request.mode,
         "provider_state": "unconfigured",
+        "plan": [{"step": index + 1, "tool": step.tool, "parameters": step.parameters} for index, step in enumerate(request.steps)],
         "knowledge": knowledge,
         "evidence": evidence,
         "thinking_prompts": prompts,

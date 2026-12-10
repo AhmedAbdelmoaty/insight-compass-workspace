@@ -65,3 +65,9 @@ Run locally from the repository root in separate PowerShell terminals: `& .\back
 - Replaced the placeholder with a bilingual page grounded in the uploaded table schema. It identifies numeric candidates, low-cardinality descriptive fields, parsed dates, missing-value checks, model cautions, and safe DAX templates for row count and a selected metric.
 - Guidance explicitly says that row grain, keys, additive meaning, relationships, filter context, and date table must be validated. The generated expressions are templates for a table named `FactData`; they were not executed in Power BI. No PBIX/PBIP/PBIR integration is claimed.
 - Focused schema/API tests passed; Ruff, TypeScript, targeted ESLint, and one production build passed. Visual acceptance is deferred.
+
+## Guided analyst runtime slice
+
+- Replaced the AI Analyst placeholder with a bilingual guided workflow. Users state a question, choose Analyst or Analytical Thinking mode, and select an overview, group comparison, or trend based on real column types. The page calls the bounded validated workflow, displays computed evidence and relevant retrieved knowledge, and asks clarification questions in Thinking mode.
+- No model answer is simulated. The page states AI interpretation is unavailable. Four focused workflow tests, Ruff, TypeScript, targeted ESLint, and one production build passed. No browser testing was run.
+- Official Lovable gateway request/response contract was not found in the consulted official sources. `AI_ACTIVATION.md` lists the exact server-side and privacy steps required before any model call. The local unauthenticated service is not ready for public access.

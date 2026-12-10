@@ -1,15 +1,27 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useI18n } from "@/i18n/I18nProvider";
-import { ComingSoon } from "@/components/workspace/ComingSoon";
+import {
+  ACTIVE_DATASET_KEY,
+  api,
+  type DatasetProfile,
+  type WorkflowResponse,
+} from "@/lib/api/endpoints";
 
 export const Route = createFileRoute("/ai-analyst")({
   head: () => ({
     meta: [
       { title: "AI Analyst — The Analyst AI" },
-      { name: "description", content: "AI Analyst in The Analyst AI, the AI data analysis workspace." },
+      {
+        name: "description",
+        content: "AI Analyst in The Analyst AI, the AI data analysis workspace.",
+      },
       { property: "og:title", content: "AI Analyst — The Analyst AI" },
-      { property: "og:description", content: "AI Analyst in The Analyst AI, the AI data analysis workspace." },
+      {
+        property: "og:description",
+        content: "AI Analyst in The Analyst AI, the AI data analysis workspace.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -18,6 +30,302 @@ export const Route = createFileRoute("/ai-analyst")({
 });
 
 function Page() {
-  const { t } = useI18n();
-  return <ComingSoon title={t.nav.aiAnalyst} icon={Sparkles} />;
+  const { t, locale } = useI18n();
+  const c = t.analystPage;
+  const [dataset, setDataset] = useState<DatasetProfile | null>(null);
+  const [question, setQuestion] = useState("");
+  const [mode, setMode] = useState<"analyst" | "thinking">("analyst");
+  const [objective, setObjective] = useState<"overview" | "compare" | "trend">("overview");
+  const [metric, setMetric] = useState("");
+  const [group, setGroup] = useState("");
+  const [date, setDate] = useState("");
+  const [answer, setAnswer] = useState<WorkflowResponse | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const id = window.sessionStorage.getItem(ACTIVE_DATASET_KEY);
+    if (!id) return;
+    api
+      .getDataset(id)
+      .then((profile) => {
+        setDataset(profile);
+        setMetric(profile.columns.find((x) => x.type === "number")?.name ?? "");
+        setGroup(profile.columns.find((x) => x.type === "text")?.name ?? "");
+        setDate(profile.columns.find((x) => x.type === "date")?.name ?? "");
+      })
+      .catch((cause) => setError(cause instanceof Error ? cause.message : c.failed));
+  }, [c.failed]);
+  const format = (value: number | null | undefined) =>
+    value == null
+      ? "—"
+      : new Intl.NumberFormat(locale === "ar" ? "ar-EG" : "en-US", {
+          maximumFractionDigits: 4,
+        }).format(value);
+  const run = async () => {
+    if (!dataset || question.trim().length < 3) return;
+    const steps: { tool: string; parameters: Record<string, unknown> }[] = [
+      { tool: "inspect_dataset", parameters: {} },
+      { tool: "check_data_quality", parameters: {} },
+    ];
+    if (objective === "overview" && metric)
+      steps.push({ tool: "describe_column", parameters: { column: metric } });
+    if (objective === "compare" && metric && group && group !== metric)
+      steps.push({
+        tool: "group_and_aggregate",
+        parameters: { group_by: group, metric, operation: "sum" },
+      });
+    if (objective === "trend" && metric && date)
+      steps.push({
+        tool: "analyze_trends",
+        parameters: { date_column: date, metric, operation: "sum", period: "month" },
+      });
+    setBusy(true);
+    setError("");
+    setAnswer(null);
+    try {
+      setAnswer(
+        await api.runWorkflow(dataset.id, {
+          sheet: dataset.sheet,
+          question: question.trim(),
+          mode,
+          steps,
+        }),
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : c.failed);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const fieldClass = "mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
+  return (
+    <main className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6 sm:px-6">
+      <header>
+        <h1 className="text-2xl font-semibold">{c.title}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{c.intro}</p>
+      </header>
+      <p className="rounded-lg border border-border bg-muted/50 p-3 text-sm">{c.noProvider}</p>
+      {!dataset && !error && (
+        <p className="text-sm">
+          {c.noDataset}{" "}
+          <Link to="/datasets" className="font-medium underline">
+            {c.openDataset}
+          </Link>
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {dataset && (
+        <>
+          <p className="text-sm font-medium" dir="auto">
+            {dataset.name}
+          </p>
+          <label className="block text-sm">
+            {c.question}
+            <textarea
+              rows={3}
+              maxLength={1000}
+              className={fieldClass}
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              placeholder={c.questionHint}
+            />
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="text-sm">
+              {c.mode}
+              <select
+                className={fieldClass}
+                value={mode}
+                onChange={(event) => {
+                  setMode(event.target.value as typeof mode);
+                  setAnswer(null);
+                }}
+              >
+                <option value="analyst">{c.analystMode}</option>
+                <option value="thinking">{c.thinkingMode}</option>
+              </select>
+            </label>
+            <label className="text-sm">
+              {c.objective}
+              <select
+                className={fieldClass}
+                value={objective}
+                onChange={(event) => {
+                  setObjective(event.target.value as typeof objective);
+                  setAnswer(null);
+                }}
+              >
+                <option value="overview">{c.overview}</option>
+                <option value="compare" disabled={!metric || !group}>
+                  {c.compare}
+                </option>
+                <option value="trend" disabled={!metric || !date}>
+                  {c.trend}
+                </option>
+              </select>
+            </label>
+            <label className="text-sm">
+              {c.metric}
+              <select
+                className={fieldClass}
+                value={metric}
+                onChange={(event) => {
+                  setMetric(event.target.value);
+                  setAnswer(null);
+                }}
+              >
+                <option value="">{c.none}</option>
+                {dataset.columns
+                  .filter((x) => x.type === "number")
+                  .map((x) => (
+                    <option key={x.name}>{x.name}</option>
+                  ))}
+              </select>
+            </label>
+            {objective === "compare" && (
+              <label className="text-sm">
+                {c.group}
+                <select
+                  className={fieldClass}
+                  value={group}
+                  onChange={(event) => {
+                    setGroup(event.target.value);
+                    setAnswer(null);
+                  }}
+                >
+                  {dataset.columns
+                    .filter((x) => x.name !== metric)
+                    .map((x) => (
+                      <option key={x.name}>{x.name}</option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {objective === "trend" && (
+              <label className="text-sm">
+                {c.date}
+                <select
+                  className={fieldClass}
+                  value={date}
+                  onChange={(event) => {
+                    setDate(event.target.value);
+                    setAnswer(null);
+                  }}
+                >
+                  {dataset.columns
+                    .filter((x) => x.type === "date")
+                    .map((x) => (
+                      <option key={x.name}>{x.name}</option>
+                    ))}
+                </select>
+              </label>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={
+              busy ||
+              question.trim().length < 3 ||
+              (objective === "compare" && (!metric || !group || group === metric)) ||
+              (objective === "trend" && (!metric || !date))
+            }
+            onClick={() => void run()}
+            className="min-h-10 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-40"
+          >
+            {busy ? c.running : c.run}
+          </button>
+        </>
+      )}
+      {answer && (
+        <section aria-live="polite" className="space-y-4">
+          <h2 className="font-semibold">{c.evidence}</h2>
+          <p className="text-xs text-muted-foreground">
+            {c.steps}: {answer.plan.map((x) => x.tool).join(" → ")}
+          </p>
+          {answer.evidence.map((item) => (
+            <article key={item.tool} className="rounded-lg border border-border p-4">
+              <h3 className="font-medium">
+                {c.tools[item.tool as keyof typeof c.tools] ?? item.tool}
+              </h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {c.rows}: {format(item.provenance.filtered_rows)} /{" "}
+                {format(item.provenance.source_rows)}
+              </p>
+              {item.result.missing_by_column && (
+                <p className="mt-2 text-sm">
+                  {c.missing}:{" "}
+                  {Object.entries(item.result.missing_by_column)
+                    .filter(([, n]) => n > 0)
+                    .map(([name, n]) => `${name}: ${format(n)}`)
+                    .join(" · ") || c.none}
+                </p>
+              )}
+              {item.result.non_missing != null && (
+                <p className="mt-2 text-sm">
+                  {c.count}: {format(item.result.non_missing)} · {c.total}:{" "}
+                  {format(item.result.sum)} · {c.average}: {format(item.result.mean)}
+                </p>
+              )}
+              {item.result.groups && (
+                <ul className="mt-2 space-y-1 text-sm">
+                  {item.result.groups.slice(0, 10).map((x) => (
+                    <li key={x.group}>
+                      <span dir="auto">{x.group}</span>: {format(x.value)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {item.result.periods && (
+                <ul className="mt-2 space-y-1 text-sm">
+                  {item.result.periods.map((x) => (
+                    <li key={x.period}>
+                      {x.period}: {format(x.value)} · {c.growth}:{" "}
+                      {x.growth_percent == null ? "—" : `${format(x.growth_percent)}%`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </article>
+          ))}
+          {mode === "thinking" && (
+            <div className="rounded-lg border border-border p-4">
+              <h3 className="font-medium">{c.thinkNext}</h3>
+              <ul className="mt-2 list-inside list-disc text-sm">
+                <li>{c.decisionQuestion}</li>
+                <li>{c.definitionQuestion}</li>
+              </ul>
+            </div>
+          )}
+          {answer.knowledge.length > 0 && (
+            <div>
+              <h3 className="font-medium">{c.guidance}</h3>
+              <p className="text-xs text-muted-foreground">{c.guidanceLanguage}</p>
+              <ul className="mt-2 space-y-2">
+                {answer.knowledge.map((item) => (
+                  <li key={item.id} className="rounded-lg border border-border p-3 text-sm">
+                    <p dir="auto">{item.guidance}</p>
+                    {item.source.startsWith("https://") && (
+                      <a
+                        href={item.source}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-1 inline-block text-xs underline"
+                      >
+                        {c.source}
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">{c.noInterpretation}</p>
+        </section>
+      )}
+    </main>
+  );
 }
