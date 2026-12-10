@@ -30,12 +30,20 @@ try {
     # Let the OS allocate the backend port atomically. Read only this process's startup log.
     $backendProcess = Start-Process -FilePath $backendPython -ArgumentList @('-m', 'uvicorn', 'backend.app.main:app', '--host', '127.0.0.1', '--port', '0', '--no-access-log') -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru -RedirectStandardError $backendLog
     $backendUrl = $null
-    for ($attempt = 0; $attempt -lt 60; $attempt++) {
+    for ($attempt = 0; $attempt -lt 240; $attempt++) {
         if ($backendProcess.HasExited) { break }
-        $line = Select-String -LiteralPath $backendLog -Pattern 'Uvicorn running on (http://127\.0\.0\.1:\d+)' -ErrorAction SilentlyContinue | Select-Object -Last 1
-        if ($line) {
-            $backendUrl = $line.Matches[0].Groups[1].Value
-            break
+        try {
+            $logText = Get-Content -LiteralPath $backendLog -Raw -ErrorAction Stop
+            if ($logText -match 'Uvicorn running on (http://127\.0\.0\.1:\d+)') {
+                $candidate = $Matches[1]
+                $health = Invoke-RestMethod -Uri "$candidate/health" -TimeoutSec 2
+                if ($health.status -eq 'ok') {
+                    $backendUrl = $candidate
+                    break
+                }
+            }
+        } catch {
+            # Startup log may be locked or the server may not be ready yet.
         }
         Start-Sleep -Milliseconds 250
     }
