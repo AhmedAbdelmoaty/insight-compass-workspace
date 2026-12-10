@@ -154,7 +154,7 @@ def validate_provider_reply(reply: ProviderReply, evidence_ids: set[str]) -> Pro
     return reply
 
 
-async def complete_with_provider(provider: AnalysisProvider, request: ProviderRequest, evidence_ids: set[str], *, timeout_seconds: float = 20.0) -> ProviderReply:
+async def complete_with_provider(provider: AnalysisProvider, request: ProviderRequest, evidence_ids: set[str], *, timeout_seconds: float = 30.0) -> ProviderReply:
     """Adapter-independent timeout and evidence checks."""
     if not 1 <= timeout_seconds <= 30:
         raise ValueError("Provider timeout is outside the supported range")
@@ -168,7 +168,7 @@ async def complete_with_provider(provider: AnalysisProvider, request: ProviderRe
         raise InvalidProviderResponse("AI provider returned an invalid answer") from exc
 
 
-async def propose_with_provider(provider: AnalysisProvider, request: ProviderRequest, *, timeout_seconds: float = 20.0) -> ToolProposal:
+async def propose_with_provider(provider: AnalysisProvider, request: ProviderRequest, *, timeout_seconds: float = 30.0) -> ToolProposal:
     if not 1 <= timeout_seconds <= 30:
         raise ValueError("Provider timeout is outside the supported range")
     try:

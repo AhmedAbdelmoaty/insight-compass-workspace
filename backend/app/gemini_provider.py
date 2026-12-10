@@ -38,7 +38,7 @@ class GeminiProvider:
         )
         for attempt in range(3):
             try:
-                async with genai.Client(api_key=self._key, http_options=types.HttpOptions(timeout=8000)).aio as client:
+                async with genai.Client(api_key=self._key, http_options=types.HttpOptions(timeout=30000)).aio as client:
                     response = await client.models.generate_content(
                         model=request.model,
                         contents=json.dumps(context, ensure_ascii=False, allow_nan=False),
