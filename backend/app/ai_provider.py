@@ -99,6 +99,9 @@ def _private_result(tool: str, result: dict, *, share_labels: bool) -> dict:
         safe["columns"] = [{"label": str(row.get("name")) if share_labels else f"Field {index + 1}", "type": row.get("type")} for index, row in enumerate(result["columns"][:100])]
     if "missing_by_column" in result:
         safe["missing_by_column"] = [{"label": str(name) if share_labels else f"Field {index + 1}", "count": count} for index, (name, count) in enumerate(result["missing_by_column"].items())]
+    for key in ("operation", "period", "method"):
+        if isinstance(result.get(key), str):
+            safe[key] = result[key][:120]
     safe["tool"] = tool
     return safe
 
@@ -115,7 +118,7 @@ def _redact_user_text(value: str) -> str:
 
 def build_private_context(question: str, evidence: list[dict], knowledge: list[dict], *, share_labels: bool = False, business_context: str | None = None, previous_questions: list[str] | None = None) -> dict:
     """Minimal computed context; caller must authorize any later external transmission."""
-    if len(question) > 1000 or len(evidence) > 4 or len(knowledge) > 3 or len(business_context or "") > 500 or len(previous_questions or []) > 3:
+    if len(question) > 1000 or len(evidence) > 5 or len(knowledge) > 3 or len(business_context or "") > 500 or len(previous_questions or []) > 3:
         raise ValueError("AI context exceeds the configured limits")
     facts = []
     for index, item in enumerate(evidence):
@@ -124,6 +127,7 @@ def build_private_context(question: str, evidence: list[dict], knowledge: list[d
             "evidence_id": item.get("evidence_id", f"step-{index + 1}"),
             "result": _private_result(item["tool"], item["result"], share_labels=share_labels),
             "scope": {"source_rows": provenance["source_rows"], "filtered_rows": provenance["filtered_rows"]},
+            "missing_treatment": provenance.get("missing_treatment"),
             "limitations": provenance.get("limitations", [])[:5],
         })
     context = {

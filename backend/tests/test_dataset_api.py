@@ -60,9 +60,37 @@ def test_upload_limit_and_invalid_headers(tmp_path, monkeypatch):
     api = client(tmp_path, monkeypatch)
     too_large = b"a" * (main.MAX_UPLOAD_BYTES + 1)
     assert api.post("/datasets", files={"file": ("large.csv", too_large)}).status_code == 413
-    assert api.post("/datasets", files={"file": ("duplicate.csv", b"x,x\n1,2\n")}).status_code == 422
+    duplicate = api.post("/datasets", files={"file": ("duplicate.csv", b"x,x\n1,2\n")})
+    assert duplicate.status_code == 201
+    assert [column["name"] for column in duplicate.json()["columns"]] == ["x", "x (2)"]
     assert api.post("/datasets", files={"file": ("infinite.csv", b"value\n1\ninf\n")}).status_code == 422
-    assert list(tmp_path.iterdir()) == []
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+def test_header_below_report_title_and_best_worksheet(tmp_path, monkeypatch):
+    api = client(tmp_path, monkeypatch)
+    book = Workbook()
+    cover = book.active
+    cover.title = "Cover"
+    cover.append(["Quarterly report"])
+    cover.append(["Owner", "Internal"])
+    data = book.create_sheet("Transactions")
+    data.append(["Sales report"])
+    data.append(["Period", "2024"])
+    data.append([])
+    data.append(["Region", "Revenue", "Date"])
+    data.append(["North", 10, datetime(2024, 1, 2)])
+    data.append(["South", 20, datetime(2024, 1, 3)])
+    payload = BytesIO()
+    book.save(payload)
+    response = api.post("/datasets", files={"file": ("report.xlsx", payload.getvalue())})
+    assert response.status_code == 201
+    profile = response.json()
+    assert profile["sheet"] == "Transactions"
+    assert [column["name"] for column in profile["columns"]] == ["Region", "Revenue", "Date"]
+    assert profile["structure"]["header_row"] == 4
+    assert profile["row_count"] == 2
+    assert profile["columns"][1]["mean"] == 15
 
 
 def test_unnamed_leading_csv_column_is_visible(tmp_path, monkeypatch):

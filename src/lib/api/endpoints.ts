@@ -28,6 +28,13 @@ export type DatasetProfile = {
   columns: ColumnProfile[];
   warnings: QualityWarning[];
   preview: (string | number | null)[][];
+  structure?: {
+    header_row: number;
+    skipped_leading_rows: number;
+    header_confidence: string;
+    inferred_headers: boolean;
+    duplicate_header_aliases: string[];
+  };
 };
 
 export type AnalysisOperation = "count" | "sum" | "mean";
@@ -64,9 +71,16 @@ export type ToolResult = {
     std_sample?: number | null;
     paired_rows?: number;
     pearson_r?: number | null;
+    first?: string;
+    second?: string;
+    points?: { x: number; y: number }[];
     outlier_count?: number | null;
     lower_bound?: number;
     upper_bound?: number;
+    q1?: number;
+    q3?: number;
+    whisker_low?: number;
+    whisker_high?: number;
     total_difference?: number | null;
     mean_difference?: number | null;
     bins?: { lower: number; upper: number; count: number }[];
@@ -153,6 +167,7 @@ export type WorkflowResponse = {
   limitations: string[];
   clarification_questions: string[];
   clarification_codes: string[];
+  assumptions: string[];
   story: {
     question: string;
     executive_summary: null;
@@ -239,6 +254,7 @@ export const api = {
       parameters: Record<string, unknown>;
       expected_rows_after: number;
       confirm: true;
+      reason?: string;
     },
   ): Promise<Blob> {
     if (!API_BASE_URL) throw new ApiError(0, "API base URL is not configured");

@@ -49,37 +49,74 @@ class WorkflowRequest(BaseModel):
     consent_external_ai: bool = False
 
 
-def _automatic_plan(frame: pd.DataFrame, request: WorkflowRequest) -> tuple[list[Step], list[str]]:
-    """Choose only explicit, validated columns; ask rather than guess business definitions."""
+def _automatic_plan(frame: pd.DataFrame, request: WorkflowRequest) -> tuple[list[Step], list[str], list[str]]:
+    """Use unambiguous schema clues; state every inferred calculation assumption."""
+    def say(en: str, ar: str) -> str:
+        return ar if request.language == "ar" else en
+
     steps = [Step(tool="inspect_dataset"), Step(tool="check_data_quality")]
     clarify: list[str] = []
-    question = request.question.lower()
-    if request.metric is None:
-        clarify.append("Which numeric column represents the metric, and what are its units and business definition?")
-        return steps, clarify
-    if request.metric not in frame or not pd.api.types.is_numeric_dtype(frame[request.metric]):
+    assumptions: list[str] = []
+    question = " ".join([*request.previous_questions, request.question]).lower()
+    numeric = [name for name in frame if pd.api.types.is_numeric_dtype(frame[name])]
+    dates = [name for name in frame if pd.api.types.is_datetime64_any_dtype(frame[name])]
+    categories = [name for name in frame if name not in numeric and name not in dates and 1 < frame[name].nunique(dropna=True) <= 20]
+    if len(numeric) == 2 and any(word in question for word in ("correlat", "relationship", "scatter", "ارتباط", "علاقه", "علاقة")):
+        steps.append(Step(tool="analyze_correlation", parameters={"first": numeric[0], "second": numeric[1]}))
+        assumptions.append(say("Used the two numeric fields as a provisional relationship; correlation does not establish causation.", "استخدمت الحقلين الرقميين لفحص علاقة مبدئية؛ الارتباط لا يثبت السببية."))
+        return steps, clarify, assumptions
+    metric = request.metric or next((name for name in numeric if name.lower() in question), None)
+    if metric is None and len(numeric) == 1:
+        metric = numeric[0]
+        assumptions.append(say(f"Used the sole numeric field '{metric}' as a provisional metric; confirm its business meaning and units.", f"استخدمت الحقل الرقمي الوحيد '{metric}' كمقياس مبدئي؛ تحقق من معناه التجاري ووحدته."))
+    if metric is None:
+        steps.append(Step(tool="discover_insights"))
+        if numeric:
+            clarify.append(say("Which numeric column represents the metric, and what are its units and business definition?", "أي عمود رقمي يمثل المقياس، وما وحدته وتعريفه التجاري؟"))
+        return steps, clarify, assumptions
+    if metric not in frame or not pd.api.types.is_numeric_dtype(frame[metric]):
         raise ToolError("Choose a numeric metric column present in this dataset")
-    if any(word in question for word in ("trend", "time", "month", "period", "اتجاه", "زمن", "شهر", "فترة")):
-        if request.date_column is None:
-            clarify.append("Which parsed date column and period should define the trend?")
-        elif request.aggregation is None:
-            clarify.append("Which aggregation (count, sum, or mean) is meaningful by calendar month, and are periods comparable?")
+    group = request.group_by or next((name for name in categories if name.lower() in question), None)
+    date = request.date_column or (dates[0] if len(dates) == 1 else None)
+    if group is None and len(categories) == 1:
+        group = categories[0]
+    inferred_operation = "mean" if any(word in metric.lower() for word in ("rate", "ratio", "percent", "price", "score", "average")) else "sum" if any(word in metric.lower() for word in ("amount", "revenue", "sales", "cost", "profit", "quantity", "units")) else None
+    if any(word in question for word in ("dashboard", "لوحة", "ملخص مرئي")) and group and date and (request.aggregation or inferred_operation):
+        operation = request.aggregation or inferred_operation
+        steps.append(Step(tool="group_and_aggregate", parameters={"group_by": group, "metric": metric, "operation": operation}))
+        steps.append(Step(tool="analyze_trends", parameters={"date_column": date, "metric": metric, "operation": operation, "period": "month"}))
+        assumptions.append(say(f"Used {operation} by '{group}' and by month for a provisional dashboard; confirm metric meaning and comparable periods.", f"استخدمت ({operation}) حسب '{group}' وبحسب الشهر للوحة مبدئية؛ تحقق من معنى المقياس وقابلية مقارنة الفترات."))
+    elif any(word in question for word in ("trend", "time", "month", "period", "اتجاه", "زمن", "شهر", "فترة")):
+        if date is None:
+            clarify.append(say("Which parsed date column and period should define the trend?", "أي عمود تاريخ وفترة زمنية يجب استخدامهما للاتجاه؟"))
+        elif request.aggregation is None and inferred_operation is None:
+            clarify.append(say("Which aggregation (count, sum, or mean) is meaningful by calendar month, and are periods comparable?", "هل التجميع الشهري المناسب هو العدد أم المجموع أم المتوسط، وهل الفترات قابلة للمقارنة؟"))
         else:
-            steps.append(Step(tool="analyze_trends", parameters={"date_column": request.date_column, "metric": request.metric, "operation": request.aggregation, "period": "month"}))
+            operation = request.aggregation or inferred_operation
+            steps.append(Step(tool="analyze_trends", parameters={"date_column": date, "metric": metric, "operation": operation, "period": "month"}))
+            if request.aggregation is None:
+                assumptions.append(say(f"Used monthly {operation} for '{metric}' based on its field name; verify this aggregation and period comparability.", f"استخدمت تجميعًا شهريًا ({operation}) للحقل '{metric}' استنادًا إلى اسمه؛ تحقق من ملاءمة التجميع وقابلية مقارنة الفترات."))
     elif any(word in question for word in ("group", "segment", "compare", "category", "مجموع", "شريح", "مقارن", "فئة")):
-        if request.group_by is None:
-            clarify.append("Which category column defines the groups to compare?")
-        elif request.aggregation is None:
-            clarify.append("Which aggregation (count, sum, or mean) is appropriate for these groups? Group sizes may differ.")
+        if group is None:
+            clarify.append(say("Which category column defines the groups to compare?", "أي عمود تصنيفي يحدد المجموعات المطلوب مقارنتها؟"))
         else:
-            steps.append(Step(tool="group_and_aggregate", parameters={"group_by": request.group_by, "metric": request.metric, "operation": request.aggregation}))
+            operation = request.aggregation or inferred_operation or "count"
+            steps.append(Step(tool="group_and_aggregate", parameters={"group_by": group, "metric": metric if operation != "count" else None, "operation": operation}))
+            if request.aggregation is None:
+                assumptions.append(say(f"Used {operation} by '{group}' as a provisional comparison; group sizes and units may differ.", f"استخدمت ({operation}) حسب '{group}' للمقارنة المبدئية؛ قد تختلف أحجام المجموعات والوحدات."))
     elif any(word in question for word in ("outlier", "anomal", "شاذ", "استثن")):
-        steps.append(Step(tool="detect_outliers", parameters={"column": request.metric}))
+        steps.append(Step(tool="detect_outliers", parameters={"column": metric}))
     elif any(word in question for word in ("distribution", "histogram", "توزيع")):
-        steps.append(Step(tool="analyze_distribution", parameters={"column": request.metric}))
+        steps.append(Step(tool="analyze_distribution", parameters={"column": metric}))
     else:
-        steps.append(Step(tool="describe_column", parameters={"column": request.metric}))
-    return steps, clarify
+        steps.append(Step(tool="describe_column", parameters={"column": metric}))
+        if group and len(steps) < 4:
+            operation = request.aggregation or inferred_operation or "count"
+            steps.append(Step(tool="group_and_aggregate", parameters={"group_by": group, "metric": metric if operation != "count" else None, "operation": operation}))
+            assumptions.append(say(f"Used {operation} by '{group}' as a provisional overview; confirm metric meaning, units, and group comparability.", f"استخدمت ({operation}) حسب '{group}' للعرض المبدئي؛ تحقق من معنى المقياس ووحدته وقابلية مقارنة المجموعات."))
+        elif len(steps) < 4:
+            steps.append(Step(tool="detect_outliers", parameters={"column": metric}))
+    return steps, clarify, assumptions
 
 
 def _story(evidence: list[dict], question: str, clarification: list[str]) -> dict:
@@ -97,12 +134,19 @@ def _story(evidence: list[dict], question: str, clarification: list[str]) -> dic
             charts.append({"type": "line", "evidence_id": item["evidence_id"], "category": "period", "value": "value", "limit": 12})
         elif tool == "detect_outliers":
             findings.append({"kind": "outlier_flags", "evidence_id": item["evidence_id"], "values": {"outlier_count": result["outlier_count"], "method": result["method"]}, "classification": "computed_fact"})
+            if result.get("q1") is not None:
+                charts.append({"type": "box", "evidence_id": item["evidence_id"], "method": result["method"]})
+        elif tool == "analyze_distribution":
+            charts.append({"type": "histogram", "evidence_id": item["evidence_id"], "bins": len(result["bins"])})
+        elif tool == "analyze_correlation":
+            if result.get("points"):
+                charts.append({"type": "scatter", "evidence_id": item["evidence_id"], "limit": len(result["points"])})
     limits = list(dict.fromkeys(limit for item in evidence for limit in item["provenance"]["limitations"]))
     return {"question": question, "executive_summary": None, "findings": findings, "chart_specs": charts, "business_implications": [], "hypotheses": [], "recommendations": [], "limitations": limits, "clarification_questions": clarification, "interpretation_status": "deterministic_evidence_only"}
 
 
 def execute_workflow(frame: pd.DataFrame, request: WorkflowRequest) -> dict:
-    steps, clarification = (request.steps, []) if request.steps else _automatic_plan(frame, request)
+    steps, clarification, assumptions = (request.steps, [], []) if request.steps else _automatic_plan(frame, request)
     knowledge = retrieve(" ".join([request.question, request.business_context or "", *request.previous_questions]), tools=[step.tool for step in steps], columns=list(frame.columns))
     evidence = []
     for index, step in enumerate(steps):
@@ -119,9 +163,10 @@ def execute_workflow(frame: pd.DataFrame, request: WorkflowRequest) -> dict:
         "evidence": evidence,
         "thinking_prompts": prompts,
         "interpretation": None,
-        "story": _story(evidence, request.question, clarification),
+        "story": {**_story(evidence, request.question, clarification), "assumptions": assumptions},
         "clarification_questions": clarification,
         "clarification_codes": [CLARIFICATION_CODES.get(question, "other") for question in clarification],
+        "assumptions": assumptions,
         "limitations": ["No AI provider is connected; results are deterministic tool output only."] + (["No analytical steps were requested."] if not evidence else []),
     }
 
@@ -167,27 +212,27 @@ async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, pro
     aliases = {f"Field {index + 1}": name for index, name in enumerate(frame.columns)}
     reverse = {name: alias for alias, name in aliases.items()}
     try:
-        if not request.steps and not output["clarification_questions"] and len(output["evidence"]) < 4:
+        if not request.steps and not output["clarification_questions"] and len(output["evidence"]) < 5:
             context = build_private_context(request.question, output["evidence"][:2], output["knowledge"][:3], business_context=request.business_context, previous_questions=request.previous_questions)
             context["language"] = request.language
             context["available_fields"] = [{"alias": alias, "type": "number" if pd.api.types.is_numeric_dtype(frame[name]) else "date" if pd.api.types.is_datetime64_any_dtype(frame[name]) else "text"} for alias, name in aliases.items()]
             context["selected_fields"] = {"metric": reverse.get(request.metric), "group": reverse.get(request.group_by), "date": reverse.get(request.date_column), "aggregation": request.aggregation}
             context["allowed_tools"] = ["describe_column", "group_and_aggregate", "analyze_trends", "detect_outliers", "analyze_distribution", "analyze_correlation", "analyze_variance", "discover_insights"]
-            proposal = await propose_with_provider(provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model, max_output_tokens=450))
+            proposal = await propose_with_provider(provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model, max_output_tokens=450), timeout_seconds=28)
             step = _proposed_step(proposal, aliases)
             if step and not any(item["tool"] == step.tool and item["parameters"] == step.parameters for item in output["plan"]):
                 fact = run_tool(frame, step.tool, step.parameters)
                 fact["evidence_id"] = f"step-{len(output['evidence']) + 1}"
                 output["evidence"].append(fact)
                 output["plan"].append({"step": len(output["plan"]) + 1, "tool": step.tool, "parameters": step.parameters})
-                output["story"] = _story(output["evidence"], request.question, output["clarification_questions"])
+                output["story"] = {**_story(output["evidence"], request.question, output["clarification_questions"]), "assumptions": output["assumptions"]}
             if proposal.clarification_question:
                 output["clarification_questions"].append(proposal.clarification_question)
                 output["clarification_codes"].append("other")
 
         context = build_private_context(request.question, output["evidence"], output["knowledge"][:3], business_context=request.business_context, previous_questions=request.previous_questions)
         context["language"] = request.language
-        reply = await complete_with_provider(provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model), {item["evidence_id"] for item in output["evidence"]})
+        reply = await complete_with_provider(provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model), {item["evidence_id"] for item in output["evidence"]}, timeout_seconds=28)
         output["interpretation"] = [item.model_dump() for item in reply.interpretations]
         output["clarification_questions"].extend(reply.clarification_questions)
         output["clarification_codes"].extend(["other"] * len(reply.clarification_questions))

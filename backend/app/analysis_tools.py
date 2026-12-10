@@ -241,7 +241,11 @@ def run_tool(frame: pd.DataFrame, tool: str, parameters: dict[str, Any] | None =
             result = {"paired_rows": len(paired), "total_difference": _finite(delta.sum()) if len(delta) else None, "mean_difference": _finite(delta.mean()) if len(delta) else None, "method": "first minus second on complete pairs"}
         else:
             correlation = paired[args.first].corr(paired[args.second]) if len(paired) >= 3 else None
-            result = {"paired_rows": len(paired), "pearson_r": _finite(correlation) if correlation is not None else None}
+            result = {"paired_rows": len(paired), "pearson_r": _finite(correlation) if correlation is not None else None,
+                      "first": args.first, "second": args.second,
+                      "points": [{"x": _finite(x), "y": _finite(y)} for x, y in paired.iloc[:200].itertuples(index=False, name=None)]}
+            if len(paired) > 200:
+                limitations.append("Scatter display contains only the first 200 complete pairs.")
             limitations.append("Correlation does not establish causation.")
             if len(paired) < 3:
                 limitations.append("At least three complete pairs are required.")
@@ -254,7 +258,8 @@ def run_tool(frame: pd.DataFrame, tool: str, parameters: dict[str, Any] | None =
             low, high = values.quantile([0.25, 0.75])
             iqr = high - low
             lower, upper = low - args.multiplier * iqr, high + args.multiplier * iqr
-            result = {"outlier_count": int(((values < lower) | (values > upper)).sum()), "lower_bound": _finite(lower), "upper_bound": _finite(upper), "method": "Tukey IQR"}
+            inliers = values[(values >= lower) & (values <= upper)]
+            result = {"outlier_count": int(((values < lower) | (values > upper)).sum()), "lower_bound": _finite(lower), "upper_bound": _finite(upper), "q1": _finite(low), "median": _finite(values.median()), "q3": _finite(high), "min": _finite(values.min()), "max": _finite(values.max()), "whisker_low": _finite(inliers.min()), "whisker_high": _finite(inliers.max()), "method": "Tukey IQR"}
             if iqr == 0:
                 limitations.append("IQR is zero; this rule flags all values differing from the quartiles.")
     elif tool == "analyze_distribution":

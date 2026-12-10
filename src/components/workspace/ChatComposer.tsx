@@ -1,17 +1,25 @@
-import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUp, Sparkles } from "lucide-react";
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ArrowUp, Paperclip, Sparkles } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 
-/** AI messaging remains unavailable until a provider and safe tools are connected. */
-export function ChatComposer({ onSubmit }: { onSubmit?: (message: string) => void }) {
+export function ChatComposer({
+  onSubmit,
+  onFileSelected,
+  busy = false,
+}: {
+  onSubmit?: (message: string) => void;
+  onFileSelected?: (file: File) => void;
+  busy?: boolean;
+}) {
   const { t } = useI18n();
   const id = useId();
   const [value, setValue] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     const msg = value.trim();
-    if (!msg || !onSubmit) return;
+    if (!msg || !onSubmit || busy) return;
     onSubmit?.(msg);
     setValue("");
   };
@@ -25,13 +33,33 @@ export function ChatComposer({ onSubmit }: { onSubmit?: (message: string) => voi
   return (
     <form
       onSubmit={submit}
-      className="rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-6"
+      className="rounded-2xl border border-border bg-card p-3 shadow-soft sm:p-4"
     >
       <label htmlFor={id} className="mb-3 flex items-center gap-2 text-base font-semibold">
         <Sparkles className="size-4 text-primary" aria-hidden />
         {t.chat.label}
       </label>
       <div className="flex items-end gap-2 rounded-xl border border-input bg-background p-2 focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15">
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".csv,.xlsx"
+          className="sr-only"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) onFileSelected?.(file);
+            event.target.value = "";
+          }}
+        />
+        <button
+          type="button"
+          disabled={busy || !onFileSelected}
+          onClick={() => fileInput.current?.click()}
+          aria-label={t.chat.attach}
+          className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted disabled:opacity-40"
+        >
+          <Paperclip className="size-4" aria-hidden />
+        </button>
         <textarea
           id={id}
           rows={2}
@@ -43,7 +71,7 @@ export function ChatComposer({ onSubmit }: { onSubmit?: (message: string) => voi
         />
         <button
           type="submit"
-          disabled={!onSubmit || !value.trim()}
+          disabled={!onSubmit || !value.trim() || busy}
           aria-label={t.chat.send}
           className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground transition hover:bg-primary/90 disabled:opacity-40"
         >

@@ -23,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.app.agent import WorkflowRequest, execute_ai_workflow
@@ -93,6 +93,7 @@ class CleanExportRequest(BaseModel):
     parameters: dict
     expected_rows_after: int
     confirm: bool = False
+    reason: str = Field(default="User confirmed duplicate removal after preview", max_length=200)
 
 
 def _dataset_dir(dataset_id: str) -> Path:
@@ -137,14 +138,37 @@ def _validate_xlsx(path: Path) -> list[str]:
 def _rows_to_frame(rows: list[list[object]]) -> pd.DataFrame:
     if not rows:
         raise ValueError("The selected sheet has no header row")
-    headers = [str(value).strip() if value is not None else "" for value in rows[0]]
+    header_row, confidence = _detect_header(rows)
+    inferred = header_row is None
+    if inferred:
+        first_data = next((index for index, row in enumerate(rows) if any(value not in (None, "") for value in row)), 0)
+        width = min(max((len(row) for row in rows[first_data : first_data + 5]), default=0), MAX_COLUMNS)
+        if not width:
+            raise ValueError("The selected sheet contains no tabular data")
+        headers = [f"Column {index + 1}" for index in range(width)]
+        values_start = first_data
+        header_row = first_data
+    else:
+        headers = [str(value).strip() if value is not None else "" for value in rows[header_row]]
+        values_start = header_row + 1
     while headers and not headers[-1]:
         headers.pop()
     if not headers or len(headers) > MAX_COLUMNS or not any(headers):
         raise ValueError("Use 1–100 column headers")
-    existing = [header for header in headers if header]
-    if len(existing) != len(set(existing)):
-        raise ValueError("Column headers must be unique")
+    duplicate_headers: list[str] = []
+    seen_headers: set[str] = set()
+    for index, header in enumerate(headers):
+        if not header:
+            continue
+        base = header
+        suffix = 2
+        while header in seen_headers:
+            header = f"{base} ({suffix})"
+            suffix += 1
+        if header != base:
+            duplicate_headers.append(header)
+        headers[index] = header
+        seen_headers.add(header)
     unnamed: list[str] = []
     for index, header in enumerate(headers):
         if header:
@@ -159,7 +183,7 @@ def _rows_to_frame(rows: list[list[object]]) -> pd.DataFrame:
         unnamed.append(alias)
     width = len(headers)
     values: list[list[object]] = []
-    for row in rows[1:]:
+    for row in rows[values_start:]:
         if any(value not in (None, "") for value in row[width:]):
             raise ValueError("Data extends beyond the header columns")
         trimmed = list(row[:width]) + [None] * max(0, width - len(row))
@@ -171,6 +195,7 @@ def _rows_to_frame(rows: list[list[object]]) -> pd.DataFrame:
         values.pop()
     frame = pd.DataFrame(values, columns=headers)
     frame.attrs["unnamed_headers"] = unnamed
+    frame.attrs["structure"] = {"header_row": header_row + 1, "skipped_leading_rows": values_start if inferred else header_row, "header_confidence": confidence, "inferred_headers": inferred, "duplicate_header_aliases": duplicate_headers}
     for column in frame.columns:
         series = frame[column].map(lambda value: None if value is None or str(value).strip() == "" else value)
         nonempty = series.dropna()
@@ -198,6 +223,36 @@ def _rows_to_frame(rows: list[list[object]]) -> pd.DataFrame:
     return frame
 
 
+def _detect_header(rows: list[list[object]]) -> tuple[int | None, str]:
+    """Pick a plausible table header in the first 20 rows; never use report titles as columns."""
+    best: tuple[float, int] | None = None
+    for index, row in enumerate(rows[:20]):
+        cells = list(row)
+        while cells and cells[-1] in (None, ""):
+            cells.pop()
+        if not 1 <= len(cells) <= MAX_COLUMNS:
+            continue
+        labels = [str(value).strip() for value in cells if value not in (None, "")]
+        if not labels:
+            continue
+        text_ratio = sum(isinstance(value, str) and not str(value).strip().replace(".", "", 1).isdigit() for value in cells if value not in (None, "")) / len(labels)
+        if text_ratio < 0.7:
+            continue
+        following = next((next_row for next_row in rows[index + 1 : index + 4] if any(value not in (None, "") for value in next_row)), None)
+        if following is None:
+            continue
+        filled = sum(value not in (None, "") for value in following[: len(cells)])
+        beyond = any(value not in (None, "") for value in following[len(cells) :])
+        if beyond or filled < max(1, len(cells) // 2):
+            continue
+        score = len(labels) + filled / len(cells) + (1 if index + 1 < len(rows) and rows[index + 1] is following else 0)
+        if best is None or score > best[0]:
+            best = score, index
+    if best is None:
+        return None, "low"
+    return best[1], "high" if best[0] >= 3 else "medium"
+
+
 def _load_frame(path: Path, meta: dict, sheet: str | None) -> tuple[pd.DataFrame, str | None]:
     if meta["format"] == "csv":
         if sheet:
@@ -207,18 +262,26 @@ def _load_frame(path: Path, meta: dict, sheet: str | None) -> tuple[pd.DataFrame
                 rows = []
                 for row in csv.reader(source):
                     rows.append(row)
-                    if len(rows) > MAX_ROWS + 2 or len(rows) * max(len(row), 1) > MAX_CELLS:
+                    if len(rows) > MAX_ROWS + 25 or len(rows) * max(len(row), 1) > MAX_CELLS:
                         raise ValueError("Dataset exceeds the row or cell limit")
         except (UnicodeError, csv.Error) as exc:
             raise ValueError("CSV must be valid UTF-8 text") from exc
         return _rows_to_frame(rows), None
-    chosen = sheet or meta["sheets"][0]
-    if chosen not in meta["sheets"]:
+    if sheet and sheet not in meta["sheets"]:
         raise ValueError("Sheet not found in workbook")
     book = load_workbook(path / "original.xlsx", read_only=True, data_only=True, keep_links=False)
     try:
+        chosen = sheet
+        if chosen is None:
+            ranked: list[tuple[float, str]] = []
+            for name in meta["sheets"]:
+                sample = [list(row) for row in book[name].iter_rows(max_row=25, values_only=True)]
+                header_index, confidence = _detect_header(sample)
+                header_width = sum(value not in (None, "") for value in sample[header_index]) if header_index is not None else 0
+                ranked.append((header_width * 2 + (2 if confidence == "high" else 1 if confidence == "medium" else 0), name))
+            chosen = max(ranked, key=lambda item: item[0])[1]
         ws = book[chosen]
-        if ws.max_row > MAX_ROWS + 2 or ws.max_column > MAX_COLUMNS:
+        if ws.max_row > MAX_ROWS + 25 or ws.max_column > MAX_COLUMNS:
             raise ValueError("Dataset exceeds the row or column limit")
         rows: list[list[object]] = []
         for row in ws.iter_rows(values_only=True):
@@ -269,6 +332,11 @@ def _profile(dataset_id: str, name: str, sheets: list[str], frame: pd.DataFrame,
         })
     missing_cells = int(frame.isna().sum().sum())
     duplicate_rows = int(frame.duplicated().sum())
+    structure = frame.attrs.get("structure", {})
+    if structure.get("inferred_headers"):
+        warnings.append({"kind": "inferred_header", "count": 1})
+    if structure.get("skipped_leading_rows"):
+        warnings.append({"kind": "leading_metadata", "count": structure["skipped_leading_rows"]})
     if missing_cells:
         warnings.append({"kind": "missing", "count": missing_cells})
     if duplicate_rows:
@@ -285,6 +353,7 @@ def _profile(dataset_id: str, name: str, sheets: list[str], frame: pd.DataFrame,
         "columns": columns,
         "warnings": warnings,
         "preview": [[_value(value) for value in row] for row in frame.head(PREVIEW_ROWS).itertuples(index=False, name=None)],
+        "structure": structure,
     }
 
 
@@ -510,6 +579,7 @@ def export_cleaned_dataset(dataset_id: str, request: CleanExportRequest) -> Stre
             ("Rows removed", preview["removed_rows"]),
             ("Remove duplicates", "Yes" if args.drop_duplicates else "No"),
             ("Drop missing in", ", ".join(args.drop_missing_in) or "None"),
+            ("Reason", request.reason),
             ("Exact filters", str([item.model_dump() for item in args.filters])),
             ("Scope", "Parsed values only; source workbook features are not copied"),
         ]

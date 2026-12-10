@@ -189,6 +189,38 @@ def test_sdk_adapter_parses_structured_reply_without_network(monkeypatch):
     assert "test-only-secret" not in str(calls[0])
 
 
+def test_gemini_retries_temporary_503_then_succeeds(monkeypatch):
+    from google.genai import errors
+
+    attempts = []
+
+    class FakeModels:
+        async def generate_content(self, **kwargs):
+            attempts.append(kwargs["model"])
+            if len(attempts) < 3:
+                raise errors.APIError(503, {"message": "temporarily unavailable"})
+            return SimpleNamespace(parsed={"interpretations": []}, usage_metadata=None)
+
+    class FakeAsyncClient:
+        models = FakeModels()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.aio = FakeAsyncClient()
+
+    monkeypatch.setattr("backend.app.gemini_provider.genai.Client", FakeClient)
+    request = ProviderRequest(question="Analyze sales", mode="analyst", model="gemini-3.8-flash", context={})
+    reply = asyncio.run(GeminiProvider("test-only-secret").complete(request))
+    assert reply.interpretations == []
+    assert attempts == ["gemini-3.8-flash"] * 3
+
+
 def test_workflow_api_requires_request_consent_for_provider(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "STORE_ROOT", tmp_path)
     monkeypatch.setenv("GEMINI_API_KEY", "test-only-secret")
@@ -206,6 +238,9 @@ def test_workflow_api_requires_request_consent_for_provider(tmp_path, monkeypatc
     assert local["ai_status"] == "local_only"
 
     class FakeProvider:
+        async def propose_tool(self, request):
+            return ToolProposal(tool="none")
+
         async def complete(self, request):
             return ProviderReply(interpretations=[Interpretation(kind="recommendation", text="Investigate missing values before deciding.", evidence_ids=["step-2"])])
 
@@ -214,7 +249,7 @@ def test_workflow_api_requires_request_consent_for_provider(tmp_path, monkeypatc
     assert response.status_code == 200
     assert response.json()["ai_status"] == "responded"
     assert response.json()["interpretation"][0]["evidence_ids"] == ["step-2"]
-    monkeypatch.delenv("GEMINI_API_KEY")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     unavailable = api.post(f"/datasets/{dataset_id}/workflow", json={"question": "Inspect sales", "consent_external_ai": True})
     assert unavailable.status_code == 200
     assert unavailable.json()["ai_status"] == "unavailable"
@@ -238,12 +273,12 @@ def test_tool_and_workflow_api_reuse_uploaded_data(tmp_path, monkeypatch):
 def test_automatic_plan_asks_for_missing_metric_and_links_computed_facts():
     frame = pd.DataFrame({"segment": ["A", "A", "B", "B"], "amount": [10, 20, 4, 6], "date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-02-01", "2024-02-02"])})
     ambiguous = execute_workflow(frame, WorkflowRequest(question="Why did sales change?"))
-    assert [item["tool"] for item in ambiguous["evidence"]] == ["inspect_dataset", "check_data_quality"]
-    assert ambiguous["clarification_questions"]
-    assert ambiguous["story"]["findings"] == []
+    assert [item["tool"] for item in ambiguous["evidence"]] == ["inspect_dataset", "check_data_quality", "describe_column", "group_and_aggregate"]
+    assert ambiguous["assumptions"]
+    assert ambiguous["story"]["findings"]
     no_aggregation = execute_workflow(frame, WorkflowRequest(question="What is the monthly trend?", metric="amount", date_column="date"))
-    assert len(no_aggregation["evidence"]) == 2
-    assert no_aggregation["clarification_codes"] == ["trend_aggregation"]
+    assert no_aggregation["plan"][-1]["tool"] == "analyze_trends"
+    assert no_aggregation["assumptions"]
     trend = execute_workflow(frame, WorkflowRequest(question="What is the monthly trend?", metric="amount", date_column="date", aggregation="sum"))
     assert trend["plan"][-1]["tool"] == "analyze_trends"
     assert trend["story"]["findings"][0]["evidence_id"] == trend["evidence"][-1]["evidence_id"]

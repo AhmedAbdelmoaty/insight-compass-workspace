@@ -1,72 +1,436 @@
-import { useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useI18n } from "@/i18n/I18nProvider";
-import { PageHeader } from "@/components/workspace/PageHeader";
-import { FileDropzone } from "@/components/workspace/FileDropzone";
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { FileSpreadsheet, History, Plus } from "lucide-react";
 import { ChatComposer } from "@/components/workspace/ChatComposer";
-import { api } from "@/lib/api/endpoints";
-import { datasetErrorMessage } from "@/lib/api/errors";
+import { AnalysisResult } from "@/components/workspace/AnalysisResult";
+import { useI18n } from "@/i18n/I18nProvider";
+import {
+  ACTIVE_DATASET_KEY,
+  api,
+  type AiStatus,
+  type DatasetProfile,
+  type ToolResult,
+  type WorkflowResponse,
+} from "@/lib/api/endpoints";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Workspace — The Analyst AI" },
+      { title: "The Analyst AI — Data analysis conversation" },
       {
         name: "description",
-        content: "Your AI-powered workspace for Excel, Power BI and business data analysis.",
+        content: "Ask questions about CSV and Excel data with traceable analysis.",
       },
-      { property: "og:title", content: "Workspace — The Analyst AI" },
-      {
-        property: "og:description",
-        content: "Your AI-powered workspace for Excel, Power BI and business data analysis.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: Workspace,
+  component: ConversationPage,
 });
 
-function Workspace() {
-  const { t } = useI18n();
-  const navigate = useNavigate();
-  const [uploading, setUploading] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<unknown | null>(null);
+type Message = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  profile?: DatasetProfile;
+  analysis?: WorkflowResponse;
+  cleaning?: ToolResult;
+};
+type Thread = { id: string; title: string; dataset: DatasetProfile | null; messages: Message[] };
+const STORAGE_KEY = "analyst-ai-conversations-v1";
+const initialThread: Thread = { id: "initial", title: "New analysis", dataset: null, messages: [] };
+const makeId = () => crypto.randomUUID();
 
-  const upload = async (file: File | null) => {
-    if (!file) return;
-    setUploading(true);
-    setProgress(null);
-    setError(null);
+function ConversationPage() {
+  const { t, locale } = useI18n();
+  const c = t.chat;
+  const [threads, setThreads] = useState<Thread[]>([initialThread]);
+  const [activeId, setActiveId] = useState(initialThread.id);
+  const [hydrated, setHydrated] = useState(false);
+  const [status, setStatus] = useState<AiStatus | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
+  const active = threads.find((thread) => thread.id === activeId) ?? threads[0] ?? initialThread;
+
+  useEffect(() => {
     try {
-      const profile = await api.uploadDataset(file, setProgress);
-      window.sessionStorage.setItem("analyst-ai-active-dataset", profile.id);
-      await navigate({ to: "/datasets" });
+      const stored = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? "null");
+      if (Array.isArray(stored?.threads) && stored.threads.length && stored.threads.length <= 10) {
+        setThreads(stored.threads);
+        setActiveId(
+          stored.threads.some((thread: Thread) => thread.id === stored.activeId)
+            ? stored.activeId
+            : stored.threads[0].id,
+        );
+      }
+    } catch {
+      /* A corrupt session starts a new conversation. */
+    }
+    setHydrated(true);
+    api
+      .getAiStatus()
+      .then(setStatus)
+      .catch(() => setStatus(null));
+  }, []);
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.sessionStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ threads: threads.slice(0, 10), activeId }),
+      );
+    } catch {
+      /* In-memory history still works. */
+    }
+  }, [threads, activeId, hydrated]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [active?.messages.length, busy]);
+
+  const addMessage = (threadId: string, message: Omit<Message, "id">) => {
+    setThreads((current) =>
+      current.map((thread) =>
+        thread.id === threadId
+          ? { ...thread, messages: [...thread.messages, { id: makeId(), ...message }].slice(-20) }
+          : thread,
+      ),
+    );
+  };
+  const newAnalysis = () => {
+    const id = makeId();
+    setThreads((current) =>
+      [{ id, title: c.newAnalysis, dataset: null, messages: [] }, ...current].slice(0, 10),
+    );
+    setActiveId(id);
+    setConsent(false);
+    setError("");
+    setShowHistory(false);
+  };
+  const upload = async (file: File) => {
+    if (busy) return;
+    if (!/\.(csv|xlsx)$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
+      setError(t.upload.invalid);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    const threadId = active.id;
+    try {
+      const profile = await api.uploadDataset(file);
+      window.sessionStorage.setItem(ACTIVE_DATASET_KEY, profile.id);
+      setThreads((current) =>
+        current.map((thread) =>
+          thread.id === threadId ? { ...thread, dataset: profile, title: file.name } : thread,
+        ),
+      );
+      addMessage(threadId, { role: "assistant", text: c.fileReady, profile });
     } catch (cause) {
-      setError(cause);
+      setError(cause instanceof Error ? cause.message : c.uploadFailed);
     } finally {
-      setUploading(false);
+      setBusy(false);
     }
   };
+  const send = async (question: string) => {
+    if (busy) return;
+    const thread = active;
+    const threadId = thread.id;
+    addMessage(threadId, { role: "user", text: question });
+    if (!thread.dataset) {
+      addMessage(threadId, { role: "assistant", text: c.attachFirst });
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const response = await api.runWorkflow(thread.dataset.id, {
+        sheet: thread.dataset.sheet,
+        question,
+        mode: "analyst",
+        language: locale,
+        steps: [],
+        previous_questions: thread.messages
+          .filter((message) => message.role === "user")
+          .slice(-3)
+          .map((message) => message.text.slice(0, 200)),
+        consent_external_ai: consent && status?.calls_enabled === true,
+      });
+      addMessage(threadId, { role: "assistant", text: c.assessment, analysis: response });
+      setThreads((current) =>
+        current.map((item) =>
+          item.id === threadId && item.title === c.newAnalysis
+            ? { ...item, title: question.slice(0, 45) }
+            : item,
+        ),
+      );
+    } catch (cause) {
+      addMessage(threadId, { role: "assistant", text: c.analysisFailed });
+      setError(cause instanceof Error ? cause.message : c.analysisFailed);
+    } finally {
+      setBusy(false);
+      setConsent(false);
+    }
+  };
+  const previewCleaning = async (threadId: string, dataset: DatasetProfile) => {
+    setBusy(true);
+    setError("");
+    try {
+      const preview = await api.runTool(dataset.id, dataset.sheet, "clean_dataset", {
+        drop_duplicates: true,
+        drop_missing_in: [],
+      });
+      addMessage(threadId, { role: "assistant", text: c.cleanPreview, cleaning: preview });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : c.analysisFailed);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const downloadCleaned = async (dataset: DatasetProfile, preview: ToolResult) => {
+    const rows = preview.result.rows_after;
+    if (
+      rows == null ||
+      !window.confirm(c.cleanConfirm.replace("{count}", String(preview.result.removed_rows ?? 0)))
+    )
+      return;
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await api.exportCleaned(dataset.id, {
+        sheet: dataset.sheet,
+        parameters: { drop_duplicates: true, drop_missing_in: [] },
+        expected_rows_after: rows,
+        confirm: true,
+        reason: "Confirmed removal of exact duplicate rows after data quality review",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "analyst-cleaned.xlsx";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : c.analysisFailed);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onDrop = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    setDragging(false);
+    const file = event.dataTransfer.files[0];
+    if (file) void upload(file);
+  };
+
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-8 px-4 py-8 sm:px-8 sm:py-12">
-      <PageHeader
-        eyebrow={t.workspace.eyebrow}
-        title={t.workspace.title}
-        subtitle={t.workspace.subtitle}
-      />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <FileDropzone onFileSelected={upload} busy={uploading} progress={progress} />
-        <ChatComposer />
-      </div>
-      {error != null && (
-        <p
-          role="alert"
-          className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+    <div
+      className="relative flex h-[calc(100dvh-4rem)] min-h-[430px] overflow-hidden"
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes("Files")) {
+          event.preventDefault();
+          setDragging(true);
+        }
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false);
+      }}
+      onDrop={onDrop}
+    >
+      <aside
+        className={`${showHistory ? "flex" : "hidden"} absolute inset-0 z-20 flex-col border-e border-border bg-card p-3 md:static md:inset-auto md:flex md:w-60 md:shrink-0`}
+      >
+        <button
+          type="button"
+          onClick={newAnalysis}
+          className="flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted"
         >
-          {datasetErrorMessage(error, t)}
-        </p>
+          <Plus className="size-4" />
+          {c.newAnalysis}
+        </button>
+        <h2 className="mt-6 px-2 text-xs font-medium text-muted-foreground">{c.history}</h2>
+        <div className="mt-2 flex-1 space-y-1 overflow-y-auto">
+          {threads.map((thread) => (
+            <button
+              key={thread.id}
+              type="button"
+              onClick={() => {
+                setActiveId(thread.id);
+                setShowHistory(false);
+                setError("");
+              }}
+              className={`w-full truncate rounded-lg px-3 py-2 text-start text-sm ${thread.id === activeId ? "bg-primary/10 font-medium text-primary" : "hover:bg-muted"}`}
+              title={thread.title}
+            >
+              {thread.title}
+            </button>
+          ))}
+        </div>
+        <p className="px-2 py-2 text-xs text-muted-foreground">{c.sessionNote}</p>
+      </aside>
+      <section className="flex min-w-0 flex-1 flex-col" aria-label={c.conversation}>
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4 text-sm">
+          <button
+            type="button"
+            onClick={() => setShowHistory((value) => !value)}
+            className="rounded-md p-2 hover:bg-muted md:hidden"
+            aria-label={c.history}
+          >
+            <History className="size-4" />
+          </button>
+          <span className="truncate font-medium">{active.title}</span>
+          {active.dataset && (
+            <span className="ms-auto flex max-w-[45%] items-center gap-1 truncate text-xs text-muted-foreground">
+              <FileSpreadsheet className="size-4 shrink-0" />
+              <span className="truncate" dir="auto">
+                {active.dataset.name}
+              </span>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={newAnalysis}
+            className="ms-auto rounded-md p-2 hover:bg-muted md:hidden"
+            aria-label={c.newAnalysis}
+          >
+            <Plus className="size-4" />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-3 py-5 sm:px-6">
+          <div className="mx-auto max-w-3xl space-y-5">
+            {active.messages.length === 0 && (
+              <div className="space-y-5 py-8 sm:py-14">
+                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{c.welcome}</h1>
+                <p className="max-w-xl text-sm text-muted-foreground">{c.welcomeNote}</p>
+                <div className="flex flex-wrap gap-2">
+                  {c.prompts.map((prompt) => (
+                    <button
+                      type="button"
+                      key={prompt}
+                      onClick={() => void send(prompt)}
+                      className="rounded-lg border border-border px-3 py-2 text-start text-sm hover:border-primary/40 hover:bg-muted"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {active.messages.map((message) => (
+              <div
+                key={message.id}
+                className={
+                  message.role === "user"
+                    ? "ms-auto w-fit max-w-[90%] rounded-2xl bg-primary px-4 py-3 text-sm text-primary-foreground"
+                    : "max-w-3xl space-y-3 border-s-2 border-border ps-4"
+                }
+              >
+                <p dir="auto" className="whitespace-pre-wrap text-sm">
+                  {message.text}
+                </p>
+                {message.profile && (
+                  <div className="space-y-2 text-sm">
+                    <p>
+                      {message.profile.row_count} {c.rows} · {message.profile.column_count}{" "}
+                      {c.columns} · {message.profile.missing_cells} {c.missing} ·{" "}
+                      {message.profile.duplicate_rows} {c.duplicates}
+                    </p>
+                    <p>
+                      {c.headerRow}: {message.profile.structure?.header_row ?? 1}.{" "}
+                      {message.profile.structure?.skipped_leading_rows
+                        ? c.skippedRows.replace(
+                            "{count}",
+                            String(message.profile.structure.skipped_leading_rows),
+                          )
+                        : ""}
+                    </p>
+                    <p className="text-muted-foreground" dir="auto">
+                      {message.profile.columns.map((column) => column.name).join(" · ")}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void send(c.prompts[0])}
+                      className="rounded-lg border border-primary px-3 py-2 font-medium text-primary hover:bg-primary/5"
+                    >
+                      {c.prompts[0]}
+                    </button>
+                  </div>
+                )}
+                {message.analysis && (
+                  <>
+                    <AnalysisResult analysis={message.analysis} />
+                    {active.dataset &&
+                      (message.analysis.evidence.find((item) => item.tool === "check_data_quality")
+                        ?.result.duplicate_rows ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void previewCleaning(active.id, active.dataset!)}
+                          className="rounded-lg border border-primary px-3 py-2 text-sm font-medium text-primary disabled:opacity-40"
+                        >
+                          {c.previewCleaning}
+                        </button>
+                      )}
+                  </>
+                )}
+                {message.cleaning && (
+                  <div className="space-y-2 text-sm">
+                    <p>
+                      {c.cleanImpact
+                        .replace("{before}", String(message.cleaning.result.rows_before ?? 0))
+                        .replace("{after}", String(message.cleaning.result.rows_after ?? 0))}
+                    </p>
+                    {active.dataset && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void downloadCleaned(active.dataset!, message.cleaning!)}
+                        className="rounded-lg border border-primary px-3 py-2 font-medium text-primary disabled:opacity-40"
+                      >
+                        {c.downloadCleaned}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+            {busy && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {c.working}
+              </p>
+            )}
+            <div ref={endRef} />
+          </div>
+        </div>
+        <div className="shrink-0 border-t border-border bg-background px-3 py-3 sm:px-6">
+          <div className="mx-auto max-w-3xl space-y-2">
+            {status?.calls_enabled && (
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  onChange={(event) => setConsent(event.target.checked)}
+                />
+                {c.consent}
+              </label>
+            )}
+            <ChatComposer
+              onSubmit={(message) => void send(message)}
+              onFileSelected={(file) => void upload(file)}
+              busy={busy}
+            />
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+      {dragging && (
+        <div className="pointer-events-none absolute inset-3 z-30 grid place-items-center rounded-xl border-2 border-dashed border-primary bg-background/90 text-sm font-medium text-primary">
+          {c.dropFile}
+        </div>
       )}
     </div>
   );

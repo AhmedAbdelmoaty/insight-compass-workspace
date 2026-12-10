@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 from google import genai
@@ -35,19 +36,27 @@ class GeminiProvider:
             temperature=0.2,
             max_output_tokens=request.max_output_tokens,
         )
-        try:
-            async with genai.Client(api_key=self._key, http_options=types.HttpOptions(timeout=18000)).aio as client:
-                response = await client.models.generate_content(
-                    model=request.model,
-                    contents=json.dumps(context, ensure_ascii=False, allow_nan=False),
-                    config=config,
-                )
-        except errors.APIError as exc:
-            raise ProviderUnavailable(f"Gemini request failed (HTTP {exc.code})") from exc
-        except (OSError, TimeoutError) as exc:
-            raise ProviderUnavailable("Gemini service is unavailable") from exc
-        except Exception as exc:
-            raise ProviderUnavailable("Gemini request could not be completed") from exc
+        for attempt in range(3):
+            try:
+                async with genai.Client(api_key=self._key, http_options=types.HttpOptions(timeout=8000)).aio as client:
+                    response = await client.models.generate_content(
+                        model=request.model,
+                        contents=json.dumps(context, ensure_ascii=False, allow_nan=False),
+                        config=config,
+                    )
+                break
+            except errors.APIError as exc:
+                if exc.code in {429, 500, 502, 503, 504} and attempt < 2:
+                    await asyncio.sleep(0.5 * 2**attempt)
+                    continue
+                raise ProviderUnavailable(f"Gemini request failed (HTTP {exc.code})") from exc
+            except (OSError, TimeoutError) as exc:
+                if attempt < 2:
+                    await asyncio.sleep(0.5 * 2**attempt)
+                    continue
+                raise ProviderUnavailable("Gemini service is unavailable") from exc
+            except Exception as exc:
+                raise ProviderUnavailable("Gemini request could not be completed") from exc
         usage = response.usage_metadata
         if usage:
             self._usage_reported = True

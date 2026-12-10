@@ -23,6 +23,16 @@ if (-not (Test-Path -LiteralPath $backendLocalEnv)) {
 }
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 
+$portProbe = [System.Net.Sockets.TcpClient]::new()
+try {
+    $attempt = $portProbe.ConnectAsync('127.0.0.1', 8000)
+    if ($attempt.Wait(500) -and $portProbe.Connected) {
+        throw 'Port 8000 is already in use. Stop the existing backend before starting a new development session.'
+    }
+} finally {
+    $portProbe.Dispose()
+}
+
 $backendProcess = $null
 try {
     $backendProcess = Start-Process -FilePath $backendPython -ArgumentList @('-m', 'uvicorn', 'backend.app.main:app', '--host', '127.0.0.1', '--port', '8000') -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logDir 'dev-backend.out.log') -RedirectStandardError (Join-Path $logDir 'dev-backend.err.log')
