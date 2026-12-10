@@ -81,14 +81,14 @@ class GeminiProvider:
         return await self._generate(
             request,
             ToolProposal,
-            "Choose at most one useful read-only registered analytical tool. Use the supplied Field aliases for tool parameters; use column descriptions to understand business meaning. Request clarification with tool=none if a consequential metric or aggregation is undefined. Never request cleaning execution.",
+            "Choose at most one useful read-only registered analytical tool. Use exact supplied available_fields aliases for tool parameters; when real column names are available use them to infer business meaning. For a dataset meaning question, choose none unless a calculation is necessary. Request clarification with tool=none if a consequential metric or aggregation is undefined. Never request cleaning execution.",
         )
 
     async def complete(self, request: ProviderRequest) -> ProviderReply:
         reply = await self._generate(
             request,
             ProviderReply,
-            "Answer the user directly, including dataset meaning when asked. Return evidence-backed observations as hypotheses where inferred, recommendations, limitations, or clarification questions. Each interpretation must cite existing evidence IDs. Do not write numbers in interpretation text; numerical displays come from computed evidence. Respond in the language specified by context.language. Suggest cleaning choices only as recommendations requiring confirmation; never claim cleaning ran.",
+            "Answer the user directly, including dataset meaning when asked. Return evidence-backed observations as hypotheses where inferred, recommendations, limitations, or clarification questions. Each interpretation must cite existing evidence IDs. Use numbers only when directly supported by computed evidence; never invent numbers. Answer naturally and directly, without internal tool names or evidence IDs in the prose. Respond in the language specified by context.language. Suggest cleaning choices only as recommendations requiring confirmation; never claim cleaning ran.",
         )
         reply.usage_input_tokens = self._input_tokens if self._usage_reported else None
         reply.usage_output_tokens = self._output_tokens if self._usage_reported else None
