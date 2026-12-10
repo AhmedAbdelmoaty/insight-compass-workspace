@@ -21,7 +21,7 @@ RETRYABLE = {408, 500, 502, 503, 504, 529}
 TOOL_NAMES = list(ToolProposal.model_json_schema()["properties"]["tool"]["enum"])
 TOOL = types.Tool(function_declarations=[types.FunctionDeclaration(
     name="analyze_data",
-    description="Run one calculation when existing evidence cannot answer the question. Use exact field aliases. For a whole-column sum, average, or numeric count, use calculate_kpis with first_field only. Only use group_and_aggregate when a grouping column is requested; it requires group_field and operation.",
+    description="Run a validated calculation when existing evidence cannot answer the question. For a complete analysis request, choose up to three complementary calculations in one response. Use exact field aliases. Whole-column statistics use calculate_kpis. Group comparisons need group_field and operation.",
     parameters_json_schema={
         "type": "object",
         "properties": {
@@ -46,7 +46,7 @@ class GeminiProvider:
         config = types.GenerateContentConfig(
             system_instruction=(
                 f"{request.context.get('instruction', '')}\n"
-                "Answer naturally in context.language. If you need a calculation, request the registered tool. "
+                "Answer in the language of the user's latest question unless they explicitly request another language. If you need calculations, request up to three registered tools together. "
                 "Use only computed evidence. Leave computed figures to the application's results display. "
                 "Explain the meaning, method, and limitations without restating numbers or internal evidence IDs. "
                 "Never claim that a calculation ran unless its result is in the evidence."
@@ -68,6 +68,10 @@ class GeminiProvider:
                     break
                 except errors.APIError as exc:
                     logger.warning("Gemini attempt %s returned HTTP %s", attempt + 1, exc.code)
+                    if exc.code == 429:
+                        detail = str(exc).lower()
+                        message = "Gemini quota exhausted" if "quota" in detail or "resource_exhausted" in detail else "Gemini rate limited"
+                        raise ProviderUnavailable(f"{message} (HTTP 429)") from exc
                     if exc.code not in RETRYABLE or attempt:
                         raise ProviderUnavailable(f"Gemini request failed (HTTP {exc.code})") from exc
                 except (httpx.TransportError, OSError, TimeoutError) as exc:
@@ -81,15 +85,14 @@ class GeminiProvider:
             text = "\n".join(part.text for part in (parts or []) if part.text and not part.thought).strip()
         else:
             text = (response.text or "").strip()
-        tool_call = None
-        if request.allow_tool and len(calls) == 1 and calls[0].name == "analyze_data" and isinstance(calls[0].args, dict):
-            tool_call = calls[0].args
-        if not text and tool_call is None and not calls:
+        tool_calls = [call.args for call in calls[:3] if request.allow_tool and call.name == "analyze_data" and isinstance(call.args, dict)]
+        if not text and not tool_calls and not calls:
             raise InvalidProviderResponse("Gemini returned no usable answer")
         usage = response.usage_metadata
         return ProviderReply(
             answer=text[:6000] or None,
-            tool_call=tool_call if tool_call is not None else {} if calls else None,
+            tool_call=tool_calls[0] if len(tool_calls) == 1 else None,
+            tool_calls=tool_calls if len(tool_calls) > 1 else [],
             usage_input_tokens=usage.prompt_token_count if usage else None,
             usage_output_tokens=usage.candidates_token_count if usage else None,
         )

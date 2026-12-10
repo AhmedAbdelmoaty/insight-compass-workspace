@@ -40,7 +40,14 @@ try {
         Start-Sleep -Milliseconds 250
     }
     if (-not $backendUrl -or $backendProcess.HasExited) {
-        throw "Backend did not start. Check $backendLog"
+        $details = if (Test-Path -LiteralPath $backendLog) { (Get-Content -LiteralPath $backendLog -Tail 12) -join [Environment]::NewLine } else { 'No backend log was created.' }
+        throw "Backend did not start. $details"
+    }
+    try {
+        $status = Invoke-RestMethod -Uri "$backendUrl/health" -TimeoutSec 3
+        if ($status.status -ne 'ok') { throw 'Unexpected health response' }
+    } catch {
+        throw "Backend announced a port but failed its health check. Check $backendLog"
     }
 
     $env:VITE_API_BASE_URL = $backendUrl

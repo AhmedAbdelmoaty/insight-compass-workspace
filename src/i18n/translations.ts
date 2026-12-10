@@ -84,6 +84,8 @@ export const translations = {
       headerRow: "Header row",
       skippedRows: "Skipped {count} leading title or metadata rows.",
       comparison: "Comparison",
+      filterGroup: "Show group",
+      allGroups: "All groups",
       leading: "Highest group",
       compareCaution: "Group size and metric meaning can affect the comparison.",
       followUpComparison:
@@ -106,10 +108,15 @@ export const translations = {
       clarify: "A useful clarification",
       evidenceNote: "Calculated with validated tools:",
       previewCleaning: "Preview duplicate cleanup",
+      previewMissingCleaning: "Preview excluding rows missing the measure",
       cleanPreview:
         "Here is the impact of removing exact duplicate rows. Review it before downloading a new copy.",
+      cleanPreviewMissing:
+        "Here is the impact of removing duplicates and rows missing the numeric measure. Review before downloading a new copy.",
       cleanImpact: "Rows before: {before}; rows after: {after}. The original is unchanged.",
       cleanConfirm: "Create a new cleaned workbook after removing {count} exact duplicate rows?",
+      cleanConfirmMissing:
+        "Create a new workbook after removing {count} duplicate or missing-measure rows?",
       downloadCleaned: "Download cleaned copy",
     },
     dataset: {
@@ -532,6 +539,8 @@ export const translations = {
       headerRow: "صف العناوين",
       skippedRows: "تم تجاوز {count} صفوف تمهيدية أو وصفية.",
       comparison: "المقارنة",
+      filterGroup: "عرض المجموعة",
+      allGroups: "كل المجموعات",
       leading: "أعلى مجموعة",
       compareCaution: "قد يؤثر حجم المجموعة ومعنى المقياس في المقارنة.",
       followUpComparison: "سؤال متابعة: هل المجموعات قابلة للمقارنة وطريقة التجميع مناسبة؟",
@@ -553,9 +562,13 @@ export const translations = {
       clarify: "توضيح مفيد",
       evidenceNote: "الحسابات بأدوات متحقق منها:",
       previewCleaning: "معاينة حذف التكرارات",
+      previewMissingCleaning: "معاينة استبعاد الصفوف ذات المقياس المفقود",
       cleanPreview: "هذا أثر حذف الصفوف المكررة تمامًا. راجعه قبل تنزيل نسخة جديدة.",
+      cleanPreviewMissing:
+        "هذا أثر حذف التكرارات والصفوف التي يغيب عنها المقياس الرقمي. راجعه قبل تنزيل نسخة جديدة.",
       cleanImpact: "الصفوف قبل التنظيف: {before}؛ بعده: {after}. الأصل لم يتغير.",
       cleanConfirm: "إنشاء ملف منظف جديد بعد حذف {count} صفوف مكررة تمامًا؟",
+      cleanConfirmMissing: "إنشاء ملف جديد بعد حذف {count} صفوف مكررة أو ذات مقياس مفقود؟",
       downloadCleaned: "تنزيل النسخة المنظفة",
     },
     dataset: {

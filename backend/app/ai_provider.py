@@ -39,6 +39,7 @@ class Interpretation(BaseModel):
 class ProviderReply(BaseModel):
     answer: str | None = Field(default=None, max_length=6000)
     tool_call: dict | None = None
+    tool_calls: list[dict] = Field(default_factory=list, max_length=3)
     interpretations: list[Interpretation] = Field(default_factory=list, max_length=6)
     clarification_questions: list[Annotated[str, Field(max_length=250)]] = Field(default_factory=list, max_length=3)
     usage_input_tokens: int | None = Field(default=None, ge=0)
@@ -96,6 +97,9 @@ def _private_result(tool: str, result: dict, *, share_labels: bool) -> dict:
         safe["columns"] = [{"label": str(row.get("name")) if share_labels else f"Field {index + 1}", "type": row.get("type")} for index, row in enumerate(result["columns"][:100])]
     if "missing_by_column" in result:
         safe["missing_by_column"] = [{"label": str(name) if share_labels else f"Field {index + 1}", "count": count} for index, (name, count) in enumerate(result["missing_by_column"].items())]
+    for key in ("inconsistent_category_groups", "invalid_numeric_by_column"):
+        if key in result:
+            safe[key] = [{"label": str(name) if share_labels else f"Field {index + 1}", "count": count} for index, (name, count) in enumerate(result[key].items())]
     for key in ("operation", "period", "method"):
         if isinstance(result.get(key), str):
             safe[key] = result[key][:120]

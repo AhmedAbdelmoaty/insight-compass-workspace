@@ -153,6 +153,10 @@ def execute_workflow(frame: pd.DataFrame, request: WorkflowRequest, *, inspect_o
         ([Step(tool="inspect_dataset"), Step(tool="check_data_quality")], [], [])
         if inspect_only else _automatic_plan(frame, request)
     )
+    if not inspect_only and not request.steps and any(word in request.question.lower() for word in ("dashboard", "لوحة")):
+        metric = next((step.parameters.get("metric") for step in steps if step.tool == "group_and_aggregate" and step.parameters.get("metric")), None)
+        if metric:
+            steps = [*steps, Step(tool="calculate_kpis", parameters={"column": metric})]
     knowledge = retrieve(" ".join([request.question, request.business_context or "", *request.previous_questions]), tools=[step.tool for step in steps], columns=list(frame.columns))
     evidence = []
     for index, step in enumerate(steps):
@@ -212,6 +216,11 @@ async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, pro
         return {**output, "ai_status": "unavailable" if request.consent_external_ai else "local_only", "usage": None}
 
     output = execute_workflow(frame, request, inspect_only=True)
+    response_language = "ar" if re.search(r"[\u0600-\u06ff]", request.question) else "en"
+    if re.search(r"\b(in arabic|respond in arabic)\b|بالعربية", request.question, re.I):
+        response_language = "ar"
+    elif re.search(r"\b(in english|respond in english)\b|بالإنجليزية", request.question, re.I):
+        response_language = "en"
     aliases = {f"Field {index + 1}": name for index, name in enumerate(frame.columns)}
     tool_fields = {**{name: name for name in frame if request.share_column_names}, **aliases}
     # Explicit whole-column statistics need no model planning. More complex questions use tools.
@@ -247,7 +256,7 @@ async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, pro
             business_context=request.business_context, previous_questions=request.previous_questions,
         )
         context.update({
-            "language": request.language,
+            "language": response_language,
             "mode": request.mode,
             "available_fields": fields,
             "structure": {key: structure[key] for key in ("header_row", "header_confidence", "inferred_headers") if key in structure},
@@ -263,21 +272,21 @@ async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, pro
     try:
         reply = await ask(not request.steps and len(output["evidence"]) == 2)
         replies.append(reply)
-        if reply.tool_call is not None and not request.steps:
+        calls = reply.tool_calls or ([reply.tool_call] if reply.tool_call is not None else [])
+        if calls and not request.steps:
             tool_issue = False
-            try:
-                if not reply.tool_call.get("tool"):
-                    raise ToolError("Missing calculation")
-                step = _proposed_step(ToolProposal.model_validate(reply.tool_call), tool_fields, frame)
-                if step is None:
-                    raise ToolError("Missing calculation")
-                fact = run_tool(frame, step.tool, step.parameters)
-                index = len(output["evidence"]) + 1
-                fact["evidence_id"] = f"step-{index}"
-                output["evidence"].append(fact)
-                output["plan"].append({"step": index, "tool": step.tool, "parameters": step.parameters})
-            except (ToolError, ValueError):
-                tool_issue = True
+            for call in calls[:3]:
+                try:
+                    step = _proposed_step(ToolProposal.model_validate(call), tool_fields, frame)
+                    if step is None or any(item["tool"] == step.tool and item["parameters"] == step.parameters for item in output["plan"]):
+                        continue
+                    fact = run_tool(frame, step.tool, step.parameters)
+                    index = len(output["evidence"]) + 1
+                    fact["evidence_id"] = f"step-{index}"
+                    output["evidence"].append(fact)
+                    output["plan"].append({"step": index, "tool": step.tool, "parameters": step.parameters})
+                except (ToolError, ValueError):
+                    tool_issue = True
             if not tool_issue or not reply.answer:
                 reply = await ask(False, tool_issue)
                 replies.append(reply)
@@ -290,13 +299,13 @@ async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, pro
         output["story"] = {**_story(output["evidence"], request.question, reply.clarification_questions), "assumptions": output["assumptions"], "interpretation_status": "ai_interpreted"}
         status = "responded"
         output["limitations"] = []
-    except (ProviderUnavailable, InvalidProviderResponse, ToolError, ValueError):
+    except (ProviderUnavailable, InvalidProviderResponse, ToolError, ValueError) as exc:
         if len(output["evidence"]) <= 2 and not request.steps:
             output = execute_workflow(frame, request)
         else:
             output["story"] = {**_story(output["evidence"], request.question, output["clarification_questions"]), "assumptions": output["assumptions"]}
         status = "failed"
-        output["limitations"] = ["Gemini did not return a usable answer. Local calculations remain available."]
+        output["limitations"] = [str(exc) if isinstance(exc, ProviderUnavailable) else "Gemini did not return a usable answer. Local calculations remain available."]
     usage = {}
     for key in ("input_tokens", "output_tokens"):
         values = [getattr(reply, f"usage_{key}") for reply in replies]

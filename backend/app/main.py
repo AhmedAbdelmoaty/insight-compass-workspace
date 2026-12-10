@@ -355,6 +355,14 @@ def _profile(dataset_id: str, name: str, sheets: list[str], frame: pd.DataFrame,
         warnings.append({"kind": "missing", "count": missing_cells})
     if duplicate_rows:
         warnings.append({"kind": "duplicate", "count": duplicate_rows})
+    for column in frame:
+        if not pd.api.types.is_object_dtype(frame[column]) or frame[column].nunique(dropna=True) > 30:
+            continue
+        values = frame[column].dropna().astype(str)
+        variants = values.groupby(values.str.strip().str.casefold()).nunique()
+        inconsistent = int((variants > 1).sum())
+        if inconsistent:
+            warnings.append({"kind": "inconsistent_categories", "column": column, "count": inconsistent})
     return {
         "id": dataset_id,
         "name": name,

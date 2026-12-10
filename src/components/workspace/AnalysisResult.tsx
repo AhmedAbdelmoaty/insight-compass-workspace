@@ -11,10 +11,12 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { WorkflowResponse } from "@/lib/api/endpoints";
 
 export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
+  const [selectedGroup, setSelectedGroup] = useState("");
   const { t, locale } = useI18n();
   const c = t.chat;
   const format = (value: number | null | undefined) =>
@@ -36,6 +38,9 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
     ? Object.values(quality.result.missing_by_column).reduce((sum, count) => sum + count, 0)
     : 0;
   const groupRows = group?.result.groups?.slice(0, 10) ?? [];
+  const visibleGroups = selectedGroup
+    ? groupRows.filter((row) => row.group === selectedGroup)
+    : groupRows;
   const leadingGroup = groupRows[0];
   const trendRows = trend?.result.periods?.slice(-12) ?? [];
   const bins = distribution?.result.bins ?? [];
@@ -52,7 +57,8 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
           role="alert"
           className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive"
         >
-          {c.providerFailed}
+          {c.providerFailed}{" "}
+          {analysis.limitations?.[0]?.includes("429") ? analysis.limitations[0] : ""}
         </p>
       )}
       {analysis.ai_status === "local_only" && (
@@ -100,6 +106,23 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
           className="min-w-0 space-y-2 rounded-xl border border-border p-3"
         >
           <h3 className="font-semibold">{c.comparison}</h3>
+          {groupRows.length > 1 && (
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              {c.filterGroup}
+              <select
+                className="max-w-48 rounded-md border border-border bg-background px-2 py-1"
+                value={selectedGroup}
+                onChange={(event) => setSelectedGroup(event.target.value)}
+              >
+                <option value="">{c.allGroups}</option>
+                {groupRows.map((row) => (
+                  <option key={row.group} value={row.group}>
+                    {row.group}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <p className="text-muted-foreground">
             {c.leading}: <span dir="auto">{leadingGroup?.group}</span> (
             {format(leadingGroup?.value)}
@@ -107,7 +130,7 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
           </p>
           <div className="h-64 min-w-0" role="img" aria-label={c.comparison}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={groupRows} margin={{ top: 8, right: 12, bottom: 15, left: 0 }}>
+              <BarChart data={visibleGroups} margin={{ top: 8, right: 12, bottom: 15, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis
                   dataKey="group"

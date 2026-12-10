@@ -200,6 +200,31 @@ def test_named_sum_has_exact_evidence_in_one_call_and_blocks_identifier_tools():
     assert len(result["evidence"]) == 2
 
 
+def test_complete_analysis_batches_valid_calculations_and_uses_question_language():
+    frame = pd.DataFrame({"Invoice ID": [1, 2, 3], "Region": ["North", "South", "North"], "Revenue": [10, 20, 30]})
+    request = WorkflowRequest(question="حلل المبيعات بالكامل", language="en", consent_external_ai=True, share_column_names=True)
+    calls = []
+
+    class Provider:
+        async def complete(self, model_request):
+            calls.append(model_request)
+            assert model_request.context["language"] == "ar"
+            if model_request.allow_tool:
+                return ProviderReply(tool_calls=[
+                    {"tool": "calculate_kpis", "first_field": "Revenue"},
+                    {"tool": "group_and_aggregate", "first_field": "Revenue", "group_field": "Region", "operation": "sum"},
+                    {"tool": "calculate_kpis", "first_field": "Invoice ID"},
+                ])
+            return ProviderReply(answer="تتركز الإيرادات في الشمال.")
+
+    result = asyncio.run(execute_ai_workflow(frame, request, Provider(), "gemini-3.5-flash"))
+    assert result["ai_status"] == "responded"
+    assert [item["tool"] for item in result["evidence"]] == ["inspect_dataset", "check_data_quality", "calculate_kpis", "group_and_aggregate"]
+    assert result["evidence"][2]["result"]["sum"] == 60
+    assert result["evidence"][3]["result"]["groups"][0]["value"] == 40
+    assert len(calls) == 2
+
+
 def test_gemini_retries_temporary_503_then_succeeds(monkeypatch):
     from google.genai import errors
 
@@ -230,6 +255,36 @@ def test_gemini_retries_temporary_503_then_succeeds(monkeypatch):
     reply = asyncio.run(GeminiProvider("test-only-secret").complete(request))
     assert reply.interpretations == []
     assert attempts == ["gemini-3.8-flash"] * 2
+
+
+def test_gemini_429_does_not_retry(monkeypatch):
+    from google.genai import errors
+
+    attempts = []
+
+    class Models:
+        async def generate_content(self, **kwargs):
+            attempts.append(kwargs["model"])
+            raise errors.APIError(429, {"message": "quota exhausted"})
+
+    class AsyncClient:
+        models = Models()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.aio = AsyncClient()
+
+    monkeypatch.setattr("backend.app.gemini_provider.genai.Client", Client)
+    request = ProviderRequest(question="Analyze sales", mode="analyst", model="gemini-3.5-flash", context={})
+    with pytest.raises(ProviderUnavailable, match="quota exhausted"):
+        asyncio.run(GeminiProvider("test-only-secret").complete(request))
+    assert attempts == ["gemini-3.5-flash"]
 
 
 def test_workflow_api_requires_request_consent_for_provider(tmp_path, monkeypatch):

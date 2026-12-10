@@ -1,5 +1,13 @@
 # Progress
 
+## Functional MVP update (2026-12-10)
+
+- Verified `npm run dev` on Windows after checking the backend log and a live health response. The recent backend logs showed successful startup. The launcher now includes the actual error tail if a future startup fails.
+- Gemini may request up to three complementary validated calculations in one turn, followed by one evidence-grounded answer. The response language follows the latest question, with explicit language requests taking priority. HTTP 429 stops immediately and reports rate limiting or exhausted quota. The prior live session returned HTTP 429, so new live calls were skipped.
+- Data quality evidence includes missing values, duplicate rows, mixed numeric text and inconsistent category labels. The chat previews duplicate removal or removal of rows missing the sole numeric measure before a confirmed derived workbook export. The original upload is preserved.
+- Dashboard requests on compatible data now show computed KPI totals, category comparisons and monthly trends. The category chart offers an interactive filter. A representative local browser run showed CSV upload, quality findings, a bar chart, a trend chart, filter selection and a cleaning preview that reduced five rows to three.
+- Focused tests use a provider double to verify a complete upload, three-tool analysis, cleaning preview, workbook export and Arabic follow-up. TypeScript, targeted ESLint and production build passed. Real Gemini multi-tool execution remains limited by account quota.
+
 ## Phase 1 stability (2026-12-10)
 
 - Gemini answers directly in plain text or selects one validated read-only tool. Explicit whole-column totals and averages use Python before the model responds. Session context includes recent questions and, with consent, column names and conservative semantic roles. The provider receives bounded summaries and aliases for group values.

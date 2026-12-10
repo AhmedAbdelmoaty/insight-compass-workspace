@@ -173,7 +173,23 @@ def run_tool(frame: pd.DataFrame, tool: str, parameters: dict[str, Any] | None =
     if tool == "inspect_dataset":
         result = {"columns": [{"name": c, "type": str(data[c].dtype)} for c in data], "rows": rows}
     elif tool == "check_data_quality":
-        result = {"missing_by_column": {c: int(data[c].isna().sum()) for c in data}, "duplicate_rows": int(data.duplicated().sum())}
+        categories = {}
+        invalid_numeric = {}
+        for column in data:
+            series = data[column]
+            if not pd.api.types.is_object_dtype(series):
+                continue
+            values = series.dropna().astype(str)
+            parsed = pd.to_numeric(values, errors="coerce")
+            if 0 < parsed.notna().sum() < len(values):
+                invalid_numeric[column] = int(parsed.isna().sum())
+            if values.nunique() > 30:
+                continue
+            variants = values.groupby(values.str.strip().str.casefold()).nunique()
+            inconsistent = int((variants > 1).sum())
+            if inconsistent:
+                categories[column] = inconsistent
+        result = {"missing_by_column": {c: int(data[c].isna().sum()) for c in data}, "duplicate_rows": int(data.duplicated().sum()), "inconsistent_category_groups": categories, "invalid_numeric_by_column": invalid_numeric}
     elif tool in {"describe_column", "calculate_kpis"}:
         series = _column(data, args.column)
         result = {"column": args.column, "non_missing": int(series.count()), "missing": int(series.isna().sum()), "distinct": int(series.nunique(dropna=True))}

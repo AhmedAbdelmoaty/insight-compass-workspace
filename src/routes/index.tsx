@@ -33,6 +33,7 @@ type Message = {
   profile?: DatasetProfile;
   analysis?: WorkflowResponse;
   cleaning?: ToolResult;
+  cleaningParameters?: { drop_duplicates: boolean; drop_missing_in: string[] };
 };
 type Thread = { id: string; title: string; dataset: DatasetProfile | null; messages: Message[] };
 const STORAGE_KEY = "analyst-ai-conversations-v1";
@@ -172,26 +173,49 @@ function ConversationPage() {
       setBusy(false);
     }
   };
-  const previewCleaning = async (threadId: string, dataset: DatasetProfile) => {
+  const previewCleaning = async (
+    threadId: string,
+    dataset: DatasetProfile,
+    dropMissing: boolean,
+  ) => {
     setBusy(true);
     setError("");
     try {
-      const preview = await api.runTool(dataset.id, dataset.sheet, "clean_dataset", {
+      const numericMissing = dataset.columns.filter(
+        (column) => column.type === "number" && column.missing_count > 0,
+      );
+      const parameters = {
         drop_duplicates: true,
-        drop_missing_in: [],
+        drop_missing_in:
+          dropMissing && numericMissing.length === 1 ? [numericMissing[0]!.name] : [],
+      };
+      const preview = await api.runTool(dataset.id, dataset.sheet, "clean_dataset", parameters);
+      addMessage(threadId, {
+        role: "assistant",
+        text: parameters.drop_missing_in.length ? c.cleanPreviewMissing : c.cleanPreview,
+        cleaning: preview,
+        cleaningParameters: parameters,
       });
-      addMessage(threadId, { role: "assistant", text: c.cleanPreview, cleaning: preview });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : c.analysisFailed);
     } finally {
       setBusy(false);
     }
   };
-  const downloadCleaned = async (dataset: DatasetProfile, preview: ToolResult) => {
+  const downloadCleaned = async (
+    dataset: DatasetProfile,
+    preview: ToolResult,
+    parameters: { drop_duplicates: boolean; drop_missing_in: string[] },
+  ) => {
     const rows = preview.result.rows_after;
     if (
       rows == null ||
-      !window.confirm(c.cleanConfirm.replace("{count}", String(preview.result.removed_rows ?? 0)))
+      !window.confirm(
+        (parameters.drop_missing_in.length ? c.cleanConfirmMissing : c.cleanConfirm).replace(
+          "{count}",
+          String(preview.result.removed_rows ?? 0),
+        ),
+      )
     )
       return;
     setBusy(true);
@@ -199,10 +223,12 @@ function ConversationPage() {
     try {
       const blob = await api.exportCleaned(dataset.id, {
         sheet: dataset.sheet,
-        parameters: { drop_duplicates: true, drop_missing_in: [] },
+        parameters,
         expected_rows_after: rows,
         confirm: true,
-        reason: "Confirmed removal of exact duplicate rows after data quality review",
+        reason: parameters.drop_missing_in.length
+          ? "User confirmed exclusion of rows with a missing measure and exact duplicates"
+          : "User confirmed exact duplicate removal",
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -360,16 +386,33 @@ function ConversationPage() {
                   <>
                     <AnalysisResult analysis={message.analysis} />
                     {active.dataset &&
-                      (message.analysis.evidence.find((item) => item.tool === "check_data_quality")
-                        ?.result.duplicate_rows ?? 0) > 0 && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void previewCleaning(active.id, active.dataset!)}
-                          className="rounded-lg border border-primary px-3 py-2 text-sm font-medium text-primary disabled:opacity-40"
-                        >
-                          {c.previewCleaning}
-                        </button>
+                      ((message.analysis.evidence.find((item) => item.tool === "check_data_quality")
+                        ?.result.duplicate_rows ?? 0) > 0 ||
+                        active.dataset.columns.some(
+                          (column) => column.type === "number" && column.missing_count > 0,
+                        )) && (
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void previewCleaning(active.id, active.dataset!, false)}
+                            className="rounded-lg border border-primary px-3 py-2 text-sm font-medium text-primary disabled:opacity-40"
+                          >
+                            {c.previewCleaning}
+                          </button>
+                          {active.dataset.columns.filter(
+                            (column) => column.type === "number" && column.missing_count > 0,
+                          ).length === 1 && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void previewCleaning(active.id, active.dataset!, true)}
+                              className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-40"
+                            >
+                              {c.previewMissingCleaning}
+                            </button>
+                          )}
+                        </div>
                       )}
                   </>
                 )}
@@ -384,7 +427,16 @@ function ConversationPage() {
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => void downloadCleaned(active.dataset!, message.cleaning!)}
+                        onClick={() =>
+                          void downloadCleaned(
+                            active.dataset!,
+                            message.cleaning!,
+                            message.cleaningParameters ?? {
+                              drop_duplicates: true,
+                              drop_missing_in: [],
+                            },
+                          )
+                        }
                         className="rounded-lg border border-primary px-3 py-2 font-medium text-primary disabled:opacity-40"
                       >
                         {c.downloadCleaned}
