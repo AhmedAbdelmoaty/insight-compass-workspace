@@ -6,3 +6,4 @@ pandas>=2.2.3,<3
 openpyxl>=3.1,<4
 XlsxWriter>=3.2,<4
 python-multipart>=0.0.20,<1
+google-genai>=1.75,<2

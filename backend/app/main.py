@@ -26,7 +26,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from backend.app.agent import WorkflowRequest, execute_workflow
+from backend.app.agent import WorkflowRequest, execute_ai_workflow
 from backend.app.ai_provider import provider_state
 from backend.app.analysis_tools import (
     SCHEMAS,
@@ -35,7 +35,9 @@ from backend.app.analysis_tools import (
     clean_frame,
     run_tool,
 )
+from backend.app.config import setting_list
 from backend.app.excel_report import build_report
+from backend.app.gemini_provider import GeminiProvider
 from backend.app.insights import discover
 from backend.app.knowledge import retrieve
 from backend.app.power_bi import advise
@@ -51,9 +53,10 @@ MAX_GROUPS = 10
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ].*)?$")
 
 app = FastAPI(title="The Analyst AI local API", version="0.1.0")
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=setting_list("ANALYST_TRUSTED_HOSTS", ["localhost", "127.0.0.1", "testserver"]))
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=setting_list("ANALYST_ALLOWED_ORIGINS", []),
     allow_origin_regex=r"^http://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
@@ -407,15 +410,18 @@ def search_knowledge(q: str = Query(min_length=2, max_length=200)) -> dict:
 
 @app.get("/ai/status")
 def ai_status() -> dict:
-    return {**provider_state(), "message": "AI calls remain disabled until the approved Lovable gateway adapter is implemented and verified."}
+    state = provider_state()
+    return {**state, "message": "Gemini is configured; each request needs explicit consent." if state["calls_enabled"] else "Gemini is unavailable; local analysis remains available."}
 
 
 @app.post("/datasets/{dataset_id}/workflow")
-def run_analysis_workflow(dataset_id: str, request: WorkflowRequest) -> dict:
+async def run_analysis_workflow(dataset_id: str, request: WorkflowRequest) -> dict:
     path, meta = _metadata(dataset_id)
     try:
         frame, sheet = _load_frame(path, meta, request.sheet)
-        output = execute_workflow(frame, request)
+        status = provider_state()
+        provider = GeminiProvider() if request.consent_external_ai and status["calls_enabled"] else None
+        output = await execute_ai_workflow(frame, request, provider, status["model"])
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     for item in output["evidence"]:

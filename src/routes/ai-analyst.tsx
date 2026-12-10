@@ -5,6 +5,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import {
   ACTIVE_DATASET_KEY,
   api,
+  type AiStatus,
   type DatasetProfile,
   type WorkflowResponse,
 } from "@/lib/api/endpoints";
@@ -35,6 +36,8 @@ function Page() {
   const [dataset, setDataset] = useState<DatasetProfile | null>(null);
   const [question, setQuestion] = useState("");
   const [businessContext, setBusinessContext] = useState("");
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+  const [consent, setConsent] = useState(false);
   const [previousQuestions, setPreviousQuestions] = useState<string[]>([]);
   const [mode, setMode] = useState<"analyst" | "thinking">("analyst");
   const [objective, setObjective] = useState<"auto" | "overview" | "compare" | "trend">("auto");
@@ -46,6 +49,10 @@ function Page() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
+    api
+      .getAiStatus()
+      .then(setAiStatus)
+      .catch(() => setAiStatus(null));
     const id = window.sessionStorage.getItem(ACTIVE_DATASET_KEY);
     if (!id) return;
     api
@@ -93,6 +100,7 @@ function Page() {
         sheet: dataset.sheet,
         question: question.trim(),
         mode,
+        language: locale,
         steps,
         metric: metric || null,
         group_by: group && group !== metric ? group : null,
@@ -100,6 +108,7 @@ function Page() {
         aggregation: aggregation || null,
         business_context: businessContext.trim() || null,
         previous_questions: previousQuestions,
+        consent_external_ai: consent && aiStatus?.calls_enabled === true,
       });
       setAnswer(response);
       setPreviousQuestions((existing) => [...existing, question.trim().slice(0, 200)].slice(-3));
@@ -116,7 +125,11 @@ function Page() {
         <h1 className="text-2xl font-semibold">{c.title}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{c.intro}</p>
       </header>
-      <p className="rounded-lg border border-border bg-muted/50 p-3 text-sm">{c.noProvider}</p>
+      <p className="rounded-lg border border-border bg-muted/50 p-3 text-sm">
+        {aiStatus?.calls_enabled
+          ? c.providerReady.replace("{model}", aiStatus.model ?? "Gemini")
+          : c.noProvider}
+      </p>
       {!dataset && !error && (
         <p className="text-sm">
           {c.noDataset}{" "}
@@ -156,6 +169,17 @@ function Page() {
               placeholder={c.contextHint}
             />
           </label>
+          {aiStatus?.calls_enabled && (
+            <label className="flex items-start gap-2 rounded-lg border border-border p-3 text-sm">
+              <input
+                type="checkbox"
+                checked={consent}
+                onChange={(event) => setConsent(event.target.checked)}
+                className="mt-1"
+              />
+              <span>{c.externalConsent}</span>
+            </label>
+          )}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="text-sm">
               {c.mode}
@@ -284,6 +308,17 @@ function Page() {
       )}
       {answer && (
         <section aria-live="polite" className="space-y-4">
+          {answer.ai_status === "failed" && (
+            <p
+              role="alert"
+              className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive"
+            >
+              {c.aiFailed}
+            </p>
+          )}
+          {answer.ai_status === "responded" && (
+            <p className="text-sm font-medium">{c.aiResponded}</p>
+          )}
           {answer.clarification_codes.length > 0 && (
             <div className="rounded-lg border border-primary/30 p-4">
               <h2 className="font-semibold">{c.clarify}</h2>
@@ -344,6 +379,40 @@ function Page() {
                   ))}
                 </ul>
               )}
+              {item.result.bins && (
+                <ul className="mt-2 space-y-1 text-sm">
+                  {item.result.bins.map((bin, index) => (
+                    <li key={index}>
+                      {format(bin.lower)}–{format(bin.upper)}: {format(bin.count)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {item.result.pearson_r != null && (
+                <p className="mt-2 text-sm">
+                  {t.advanced.correlation}: {format(item.result.pearson_r)}
+                </p>
+              )}
+              {item.result.outlier_count != null && (
+                <p className="mt-2 text-sm">
+                  {t.advanced.outlierCount}: {format(item.result.outlier_count)}
+                </p>
+              )}
+              {item.result.total_difference != null && (
+                <p className="mt-2 text-sm">
+                  {t.advanced.totalDifference}: {format(item.result.total_difference)}
+                </p>
+              )}
+              {item.result.findings && (
+                <ul className="mt-2 space-y-1 text-sm">
+                  {item.result.findings.map((finding, index) => (
+                    <li key={index}>
+                      <span dir="auto">{finding.column ?? finding.kind}</span>:{" "}
+                      {format(finding.count)}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </article>
           ))}
           {mode === "thinking" && (
@@ -353,6 +422,22 @@ function Page() {
                 <li>{c.decisionQuestion}</li>
                 <li>{c.definitionQuestion}</li>
               </ul>
+            </div>
+          )}
+          {answer.interpretation && answer.interpretation.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="font-medium">{c.aiInterpretation}</h3>
+              {answer.interpretation.map((item, index) => (
+                <article key={index} className="rounded-lg border border-border p-3 text-sm">
+                  <p className="font-medium">{c.interpretationKinds[item.kind]}</p>
+                  <p dir="auto" className="mt-1">
+                    {item.text}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {c.evidenceIds}: {item.evidence_ids.join(", ")}
+                  </p>
+                </article>
+              ))}
             </div>
           )}
           {answer.knowledge.length > 0 && (
@@ -378,7 +463,14 @@ function Page() {
               </ul>
             </div>
           )}
-          <p className="text-xs text-muted-foreground">{c.noInterpretation}</p>
+          {answer.interpretation === null && (
+            <p className="text-xs text-muted-foreground">{c.noInterpretation}</p>
+          )}
+          {answer.limitations.map((limitation) => (
+            <p key={limitation} className="text-xs text-muted-foreground" dir="auto">
+              {limitation}
+            </p>
+          ))}
         </section>
       )}
     </main>

@@ -1,10 +1,5 @@
-# Next session: activate the approved AI provider
+# Next steps after Gemini integration
 
-1. Obtain the authoritative Lovable gateway contract: server endpoint, authentication, model ID, structured request/response shape, tool-call format if supported, usage fields, error and timeout behavior. The current project does not establish these. Do not infer them from generic OpenAI examples.
-2. Approve a privacy policy for external model context. Uploaded rows stay local. Decide whether the question, computed aggregates, column/group labels, and retrieved guidance may leave the backend. The current context builder redacts labels by default and limits size, but no external call is wired.
-3. Set `LOVABLE_API_KEY` in Lovable-managed server Secrets and `ANALYST_AI_MODEL` in server configuration. Do not use `VITE_` variables for either. Keep `VITE_API_BASE_URL` as the local frontend-to-backend URL only. A key alone does not activate calls.
-4. Implement the single approved server-side adapter behind `AnalysisProvider`, using `ProviderRequest`, `complete_with_provider`, and `validate_provider_reply`. Keep the deterministic tool registry authoritative, cap model/tool iterations, and surface safe availability/errors. Add explicit external-transmission consent before enabling it.
-5. Run one consented live smoke test with a nonprivate fixture, then test a real uploaded dataset end to end in both modes. Verify analytical claims against computed evidence, Arabic/English/RTL, cleaning confirmation, export integrity, and 320px/375px visual layout without changing the product identity.
-6. Before public access, add authentication, per-user dataset isolation, retention controls, and rate limits. The present service is local single-user only.
-
-Run locally from the repository root with `& .\scripts\dev.ps1`. If needed, first run `bun install --frozen-lockfile` and `& .\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt` in the existing environment. No provider call should be attempted until steps 1–4 are complete.
+1. Place a valid key in ignored `backend/.env.local` (`GEMINI_API_KEY`) and confirm an accessible stable model (`ANALYST_AI_MODEL=gemini-3.8-flash`). Run `& .\scripts\dev.ps1` from the repository root. See `AI_ACTIVATION.md` for status and consented smoke-test steps.
+2. Test one nonprivate CSV end to end in Analyst and Analytical Thinking modes. Check each model interpretation against computed evidence, tool provenance, and units. Verify Arabic/English wording and RTL, 320px/375px layout, keyboard use, and cleaning confirmation. Live provider availability and visual acceptance remain unverified.
+3. Before any public trainee access, implement authentication, per-user dataset isolation, retention and deletion policy, rate limits, and a security/privacy review. Keep the current deployment local or otherwise access-restricted.

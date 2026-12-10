@@ -1,0 +1,85 @@
+"""Official Google Gen AI SDK adapter. No file contents or credentials leave this module."""
+
+from __future__ import annotations
+
+import json
+
+from google import genai
+from google.genai import errors, types
+
+from backend.app.ai_provider import (
+    InvalidProviderResponse,
+    ProviderReply,
+    ProviderRequest,
+    ProviderUnavailable,
+    ToolProposal,
+)
+from backend.app.config import setting
+
+
+class GeminiProvider:
+    def __init__(self, api_key: str | None = None):
+        self._key = api_key if api_key is not None else setting("GEMINI_API_KEY")
+        self._input_tokens = 0
+        self._output_tokens = 0
+        self._usage_reported = False
+
+    async def _generate(self, request: ProviderRequest, schema: type, instruction: str):
+        if not self._key:
+            raise ProviderUnavailable("Gemini API key is not configured")
+        context = {key: value for key, value in request.context.items() if key != "instruction"}
+        config = types.GenerateContentConfig(
+            system_instruction=f"{request.context.get('instruction', '')}\n{instruction}",
+            response_mime_type="application/json",
+            response_schema=schema,
+            temperature=0.2,
+            max_output_tokens=request.max_output_tokens,
+        )
+        try:
+            async with genai.Client(api_key=self._key, http_options=types.HttpOptions(timeout=18000)).aio as client:
+                response = await client.models.generate_content(
+                    model=request.model,
+                    contents=json.dumps(context, ensure_ascii=False, allow_nan=False),
+                    config=config,
+                )
+        except errors.APIError as exc:
+            raise ProviderUnavailable(f"Gemini request failed (HTTP {exc.code})") from exc
+        except (OSError, TimeoutError) as exc:
+            raise ProviderUnavailable("Gemini service is unavailable") from exc
+        except Exception as exc:
+            raise ProviderUnavailable("Gemini request could not be completed") from exc
+        usage = response.usage_metadata
+        if usage:
+            self._usage_reported = True
+            self._input_tokens += usage.prompt_token_count or 0
+            self._output_tokens += usage.candidates_token_count or 0
+        parsed = response.parsed
+        if parsed is None:
+            text = response.text
+            if not text or len(text) > 16_000:
+                raise InvalidProviderResponse("Gemini returned no usable structured response")
+            try:
+                parsed = json.loads(text)
+            except (TypeError, ValueError) as exc:
+                raise InvalidProviderResponse("Gemini returned invalid JSON") from exc
+        try:
+            return schema.model_validate(parsed)
+        except ValueError as exc:
+            raise InvalidProviderResponse("Gemini returned an invalid response schema") from exc
+
+    async def propose_tool(self, request: ProviderRequest) -> ToolProposal:
+        return await self._generate(
+            request,
+            ToolProposal,
+            "Choose at most one useful read-only registered analytical tool. Use only the supplied Field aliases, never source column names. Request clarification with tool=none if a consequential metric or aggregation is undefined. Never request cleaning execution.",
+        )
+
+    async def complete(self, request: ProviderRequest) -> ProviderReply:
+        reply = await self._generate(
+            request,
+            ProviderReply,
+            "Return only evidence-backed hypotheses, recommendations, limitations, or clarification questions. Each interpretation must cite existing evidence IDs. Do not write numbers in interpretation text; numerical displays come from computed evidence. Respond in the language specified by context.language. Suggest cleaning choices only as recommendations requiring confirmation; never claim cleaning ran.",
+        )
+        reply.usage_input_tokens = self._input_tokens if self._usage_reported else None
+        reply.usage_output_tokens = self._output_tokens if self._usage_reported else None
+        return reply

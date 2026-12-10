@@ -1,4 +1,4 @@
-"""Bounded local analytical workflow; no model is connected or simulated."""
+"""Bounded analytical workflow; deterministic tools remain authoritative."""
 
 from __future__ import annotations
 
@@ -7,6 +7,16 @@ from typing import Annotated, Any, Literal
 import pandas as pd
 from pydantic import BaseModel, Field
 
+from backend.app.ai_provider import (
+    AnalysisProvider,
+    InvalidProviderResponse,
+    ProviderRequest,
+    ProviderUnavailable,
+    ToolProposal,
+    build_private_context,
+    complete_with_provider,
+    propose_with_provider,
+)
 from backend.app.analysis_tools import ToolError, run_tool
 from backend.app.knowledge import retrieve
 
@@ -28,6 +38,7 @@ class WorkflowRequest(BaseModel):
     sheet: str | None = None
     question: str = Field(min_length=3, max_length=1000)
     mode: Literal["analyst", "thinking"] = "analyst"
+    language: Literal["en", "ar"] = "en"
     steps: list[Step] = Field(default_factory=list, max_length=4)
     metric: str | None = None
     group_by: str | None = None
@@ -35,6 +46,7 @@ class WorkflowRequest(BaseModel):
     aggregation: Literal["count", "sum", "mean"] | None = None
     business_context: str | None = Field(default=None, max_length=500)
     previous_questions: list[Annotated[str, Field(max_length=200)]] = Field(default_factory=list, max_length=3)
+    consent_external_ai: bool = False
 
 
 def _automatic_plan(frame: pd.DataFrame, request: WorkflowRequest) -> tuple[list[Step], list[str]]:
@@ -112,3 +124,80 @@ def execute_workflow(frame: pd.DataFrame, request: WorkflowRequest) -> dict:
         "clarification_codes": [CLARIFICATION_CODES.get(question, "other") for question in clarification],
         "limitations": ["No AI provider is connected; results are deterministic tool output only."] + (["No analytical steps were requested."] if not evidence else []),
     }
+
+
+def _proposed_step(proposal: ToolProposal, aliases: dict[str, str]) -> Step | None:
+    if proposal.tool == "none":
+        return None
+
+    def field(alias: str | None) -> str:
+        if alias not in aliases:
+            raise ToolError("AI requested an unavailable field")
+        return aliases[alias]
+
+    first = proposal.first_field
+    if proposal.tool in {"describe_column", "detect_outliers", "analyze_distribution"}:
+        return Step(tool=proposal.tool, parameters={"column": field(first)})
+    if proposal.tool in {"analyze_correlation", "analyze_variance"}:
+        return Step(tool=proposal.tool, parameters={"first": field(first), "second": field(proposal.second_field)})
+    if proposal.tool == "group_and_aggregate":
+        if proposal.operation is None:
+            raise ToolError("AI omitted the aggregation method")
+        return Step(tool=proposal.tool, parameters={"group_by": field(proposal.group_field), "metric": field(first) if proposal.operation != "count" else None, "operation": proposal.operation})
+    if proposal.tool == "analyze_trends":
+        if proposal.operation is None:
+            raise ToolError("AI omitted the aggregation method")
+        return Step(tool=proposal.tool, parameters={"date_column": field(proposal.date_field), "metric": field(first) if proposal.operation != "count" else None, "operation": proposal.operation, "period": proposal.period})
+    return Step(tool="discover_insights")
+
+
+async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, provider: AnalysisProvider | None, model: str | None) -> dict:
+    """At most one model-selected tool and one interpretation request, after consent."""
+    output = execute_workflow(frame, request)
+    output["ai_status"] = "local_only"
+    output["usage"] = None
+    if not request.consent_external_ai:
+        output["limitations"] = ["External AI processing was not authorized; local calculations only."]
+        return output
+    if provider is None or not model:
+        output["ai_status"] = "unavailable"
+        return output
+
+    output["provider_state"] = "configured"
+    aliases = {f"Field {index + 1}": name for index, name in enumerate(frame.columns)}
+    reverse = {name: alias for alias, name in aliases.items()}
+    try:
+        if not request.steps and not output["clarification_questions"] and len(output["evidence"]) < 4:
+            context = build_private_context(request.question, output["evidence"][:2], output["knowledge"][:3], business_context=request.business_context, previous_questions=request.previous_questions)
+            context["language"] = request.language
+            context["available_fields"] = [{"alias": alias, "type": "number" if pd.api.types.is_numeric_dtype(frame[name]) else "date" if pd.api.types.is_datetime64_any_dtype(frame[name]) else "text"} for alias, name in aliases.items()]
+            context["selected_fields"] = {"metric": reverse.get(request.metric), "group": reverse.get(request.group_by), "date": reverse.get(request.date_column), "aggregation": request.aggregation}
+            context["allowed_tools"] = ["describe_column", "group_and_aggregate", "analyze_trends", "detect_outliers", "analyze_distribution", "analyze_correlation", "analyze_variance", "discover_insights"]
+            proposal = await propose_with_provider(provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model, max_output_tokens=450))
+            step = _proposed_step(proposal, aliases)
+            if step and not any(item["tool"] == step.tool and item["parameters"] == step.parameters for item in output["plan"]):
+                fact = run_tool(frame, step.tool, step.parameters)
+                fact["evidence_id"] = f"step-{len(output['evidence']) + 1}"
+                output["evidence"].append(fact)
+                output["plan"].append({"step": len(output["plan"]) + 1, "tool": step.tool, "parameters": step.parameters})
+                output["story"] = _story(output["evidence"], request.question, output["clarification_questions"])
+            if proposal.clarification_question:
+                output["clarification_questions"].append(proposal.clarification_question)
+                output["clarification_codes"].append("other")
+
+        context = build_private_context(request.question, output["evidence"], output["knowledge"][:3], business_context=request.business_context, previous_questions=request.previous_questions)
+        context["language"] = request.language
+        reply = await complete_with_provider(provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model), {item["evidence_id"] for item in output["evidence"]})
+        output["interpretation"] = [item.model_dump() for item in reply.interpretations]
+        output["clarification_questions"].extend(reply.clarification_questions)
+        output["clarification_codes"].extend(["other"] * len(reply.clarification_questions))
+        output["usage"] = {"input_tokens": reply.usage_input_tokens, "output_tokens": reply.usage_output_tokens}
+        output["ai_status"] = "responded"
+        output["limitations"] = ["AI interpretations are hypotheses or recommendations, not computed facts."]
+    except (ProviderUnavailable, InvalidProviderResponse, ToolError) as exc:
+        output["ai_status"] = "failed"
+        output["limitations"] = [str(exc), "Local deterministic calculations remain available."]
+    except ValueError:
+        output["ai_status"] = "failed"
+        output["limitations"] = ["AI context or response failed validation.", "Local deterministic calculations remain available."]
+    return output

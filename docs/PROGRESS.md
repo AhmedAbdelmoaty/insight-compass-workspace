@@ -1,5 +1,12 @@
 # Progress
 
+## Direct Gemini integration (2026-12-10)
+
+- **Implemented:** The approved architecture now calls Gemini directly from FastAPI through the official `google-genai` SDK. A consented workflow may ask the model for one structured read-only tool proposal, maps redacted field aliases to real columns, validates the request in the existing analytical registry, then requests one evidence-grounded interpretation. Runtime instructions and knowledge retrieval are reused. The deterministic workflow remains the fallback.
+- **Privacy/configuration:** `GEMINI_API_KEY` and `ANALYST_AI_MODEL` are backend-only settings; local values belong in ignored `backend/.env.local`. The frontend sees availability, never credentials, and asks for per-request consent. Raw files, rows, dataset IDs, and original field/group labels are excluded from model context. Backend origins and trusted hosts are configurable with restrictive local defaults. `gemini-3.8-flash` is the stable model ID from Google's official catalog; account availability still needs a live test.
+- **Verification:** 16 focused backend tests passed, including mocked SDK transport, API consent, tool validation, fallback, timeout, malformed response, numerical evidence, and privacy checks. Ruff, TypeScript, targeted ESLint, and one production build passed. No live Gemini call or browser/visual acceptance test was run. One upstream Starlette TestClient deprecation warning remains. See `AI_ACTIVATION.md` for startup.
+- **Limit:** The local service remains unauthenticated and single-user. Model recommendations do not execute cleaning; confirmed derived export remains separate. Earlier notes below describe the historical Lovable Gateway plan and are superseded by this approved direct Gemini decision.
+
 ## Verified setup
 
 The 2026-12-10 environment setup passed the frontend build, Python dependency check, FastAPI smoke check, and Excel round trip. See `SETUP_REPORT.md`. The repo has no production backend, authentication, or AI connection yet.
@@ -27,7 +34,7 @@ This is a local single-user service. There is no authentication, tenant isolatio
 
 ### Activation gap
 
-The Lovable gateway adapter is not implemented. Tomorrow: confirm its approved server-side endpoint and model/tool-call contract, provision `LOVABLE_API_KEY` in Lovable Secrets, select `ANALYST_AI_MODEL` server-side, review what computed evidence may leave the service, implement and test the bounded gateway request/response and timeout path, then enable AI UI. The unauthenticated service must stay local until access control and tenant isolation exist.
+Historical activation plan, superseded by the owner-approved direct Gemini integration documented at the top of this file. The unauthenticated service must stay access-restricted until access control and tenant isolation exist.
 
 Run locally from the repository root in separate PowerShell terminals: `& .\backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000`; `Copy-Item .env.example .env.local` if needed, then `bun run dev`. No dependencies were added in this session. Next development task: expose selected validated analytical tools in the bilingual dataset UI with explicit metric definitions.
 
@@ -70,7 +77,7 @@ Run locally from the repository root in separate PowerShell terminals: `& .\back
 
 - Replaced the AI Analyst placeholder with a bilingual guided workflow. Users state a question, choose Analyst or Analytical Thinking mode, and select an overview, group comparison, or trend based on real column types. The page calls the bounded validated workflow, displays computed evidence and relevant retrieved knowledge, and asks clarification questions in Thinking mode.
 - No model answer is simulated. The page states AI interpretation is unavailable. Four focused workflow tests, Ruff, TypeScript, targeted ESLint, and one production build passed. No browser testing was run.
-- Official Lovable gateway request/response contract was not found in the consulted official sources. `AI_ACTIVATION.md` lists the exact server-side and privacy steps required before any model call. The local unauthenticated service is not ready for public access.
+- The previous Lovable Gateway research was inconclusive; that integration direction was superseded by the approved direct Gemini backend. The local unauthenticated service is not ready for public access.
 
 ## Distribution and variance slice
 
@@ -89,5 +96,5 @@ Run locally from the repository root in separate PowerShell terminals: `& .\back
 - **Implemented and focused-verified:** Cleaning preview can be followed by explicit confirmation and a new XLSX download using the same validated duplicate and missing-row rules. The API rejects unconfirmed or stale previews. Formula-like text remains text; original uploads stay unchanged. This is limited row removal, not imputation or a general ETL platform.
 - **Frontend:** Bilingual guided analysis exposes optional business context, deliberate field and aggregation choices, localized clarification, and recent-question continuity. The existing cleaning view offers the confirmed derived download. No AI output is simulated.
 - **Verification:** 13 focused backend tests passed (workflow, analysis tools, Excel), plus Ruff, TypeScript, targeted ESLint, and a production build. One upstream Starlette TestClient deprecation warning remains. No browser, Playwright, screenshot, paid model, or live gateway test was run. No dependencies were installed.
-- **Critical gap:** The official Lovable gateway endpoint, authentication and structured request/response contract remain unverified. The adapter is deliberately unimplemented; `GET /ai/status` keeps `calls_enabled: false`. The next session must confirm the contract and privacy authorization before a first real model call. The unauthenticated local app is not suitable for public trainee access.
+- **Historical gap, now superseded:** The earlier Lovable Gateway adapter was not implemented. The approved direct Gemini adapter and per-request consent now replace it. Live account/model access remains unverified, and the local app is not suitable for public trainee access.
 - **Local startup:** From the repository root in PowerShell, `& .\scripts\dev.ps1` starts both services. Or run `& .\backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000` and `bun run dev --host 127.0.0.1` in separate terminals. `.env.local` needs `VITE_API_BASE_URL=http://127.0.0.1:8000`; the script copies `.env.example` when absent.

@@ -70,6 +70,7 @@ export type ToolResult = {
     total_difference?: number | null;
     mean_difference?: number | null;
     bins?: { lower: number; upper: number; count: number }[];
+    findings?: { kind: string; column?: string; count?: number; percent?: number }[];
     rows_before?: number;
     rows_after?: number;
     removed_rows?: number;
@@ -135,12 +136,20 @@ export type PowerBiGuidance = {
 
 export type WorkflowResponse = {
   mode: "analyst" | "thinking";
-  provider_state: "unconfigured";
+  provider_state: "unconfigured" | "configured";
+  ai_status: "local_only" | "unavailable" | "responded" | "failed";
+  usage: { input_tokens: number | null; output_tokens: number | null } | null;
   plan: { step: number; tool: string; parameters: Record<string, unknown> }[];
   knowledge: { id: string; guidance: string; source: string; verification: string }[];
   evidence: ToolResult[];
   thinking_prompts: string[];
-  interpretation: null;
+  interpretation:
+    | {
+        kind: "hypothesis" | "recommendation" | "limitation";
+        text: string;
+        evidence_ids: string[];
+      }[]
+    | null;
   limitations: string[];
   clarification_questions: string[];
   clarification_codes: string[];
@@ -164,6 +173,15 @@ export type WorkflowResponse = {
     clarification_questions: string[];
     interpretation_status: "deterministic_evidence_only";
   };
+};
+
+export type AiStatus = {
+  state: "configured" | "missing_key" | "missing_model";
+  provider: "gemini";
+  model: string | null;
+  calls_enabled: boolean;
+  consent_required: boolean;
+  message: string;
 };
 
 export const api = {
@@ -285,6 +303,7 @@ export const api = {
       sheet: string | null;
       question: string;
       mode: "analyst" | "thinking";
+      language?: "en" | "ar";
       steps: { tool: string; parameters: Record<string, unknown> }[];
       metric?: string | null;
       group_by?: string | null;
@@ -292,10 +311,12 @@ export const api = {
       aggregation?: "count" | "sum" | "mean" | null;
       business_context?: string | null;
       previous_questions?: string[];
+      consent_external_ai?: boolean;
     },
   ) =>
     apiRequest<WorkflowResponse>(`/datasets/${encodeURIComponent(id)}/workflow`, {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  getAiStatus: () => apiRequest<AiStatus>("/ai/status"),
 };

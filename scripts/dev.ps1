@@ -5,6 +5,8 @@ $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $backendPython = Join-Path $projectRoot 'backend\.venv\Scripts\python.exe'
 $localEnv = Join-Path $projectRoot '.env.local'
 $exampleEnv = Join-Path $projectRoot '.env.example'
+$backendLocalEnv = Join-Path $projectRoot 'backend\.env.local'
+$backendExampleEnv = Join-Path $projectRoot 'backend\.env.example'
 $logDir = Join-Path $projectRoot 'backend\.data'
 
 if (-not (Test-Path -LiteralPath $backendPython)) {
@@ -15,6 +17,9 @@ if (-not (Get-Command bun -ErrorAction SilentlyContinue)) {
 }
 if (-not (Test-Path -LiteralPath $localEnv)) {
     Copy-Item -LiteralPath $exampleEnv -Destination $localEnv
+}
+if (-not (Test-Path -LiteralPath $backendLocalEnv)) {
+    Copy-Item -LiteralPath $backendExampleEnv -Destination $backendLocalEnv
 }
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 

@@ -19,8 +19,9 @@ use the editor.
   Ask Lovable to change the schema.
 - **Generated files.** Do not edit a file whose header says it is automatically
   generated.
-- **AI gateway.** Keep model calls on Lovable's gateway, and keep
-  `LOVABLE_API_KEY` out of browser code.
+- **AI integration.** The project owner has approved direct Gemini calls from
+  the independent Python backend. Keep `GEMINI_API_KEY` server-side and require
+  per-request consent before external AI processing.
 - **Connectors.** Lovable provides native connectors. `list_connectors` shows
   which are enabled; `get_connector_setup_url` only returns the dashboard link. When a
   connector is enabled, calls go through the connector gateway and need
@@ -34,7 +35,7 @@ use the editor.
 - Use logical Tailwind utilities (ms/me/ps/pe/start/end, border-s/e) instead of left/right. Why: layout must mirror for RTL.
 - Sidebar items come from src/config/navigation.ts; each entry needs a matching route file. Why: single nav source to extend.
 - Backend calls go through src/lib/api (apiRequest + api endpoints), base URL from VITE_API_BASE_URL. Why: the backend is an independent API.
-- No mock data or fake metrics. Build real, traceable analysis; do not add AI calls, auth, or a database without a justified product phase and authorization.
+- No mock data or fake metrics. Build real, traceable analysis. Gemini calls are authorized only through the Python backend after explicit user consent; do not add auth or a database without a justified product phase and authorization.
 
 ## The Analyst AI
 - Product: IMP's independent bilingual analytical workspace for reliable data understanding, deterministic computation, evidence-based insight, Excel and future Power BI guidance. Preserve the existing Lovable/GitHub integration and original branding.
@@ -45,4 +46,5 @@ use the editor.
 - Maintain responsive layouts from 320px, keyboard access, and English/Arabic parity. Use the existing i18n system and logical CSS utilities for RTL.
 - Verify proportionally: FAST for copy/style, STANDARD for UI/API behavior, CRITICAL for parsing, calculations, security, and data persistence. Use deterministic fixtures and focused tests for critical paths.
 - Reuse `backend/app/analysis_tools.py` for deterministic calculations and `backend/app/knowledge.py` for bounded retrieval. Runtime agent instructions stay in backend code, separate from this development file. Never label deterministic workflow output as AI-generated.
+- Direct Gemini integration uses the official `google-genai` SDK in the backend. Keep `GEMINI_API_KEY` out of browser code and Git, send only approved bounded context, and retain a deterministic fallback when unavailable. `VITE_API_BASE_URL` remains the frontend API endpoint.
 - Preserve user changes and published Git history. Commit stable verified milestones locally; do not push or deploy without authorization. See `docs/PRODUCT_SPEC.md`, `docs/ARCHITECTURE.md`, `docs/QUALITY_STANDARDS.md`, and `docs/DECISIONS.md` for detailed constraints.
