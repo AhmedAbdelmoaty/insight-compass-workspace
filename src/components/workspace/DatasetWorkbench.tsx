@@ -10,6 +10,7 @@ import {
 } from "@/lib/api/endpoints";
 import { datasetErrorMessage } from "@/lib/api/errors";
 import { FileDropzone } from "./FileDropzone";
+import { AdvancedAnalysis } from "./AdvancedAnalysis";
 
 const ACTIVE_DATASET_KEY = "analyst-ai-active-dataset";
 const selectClass =
@@ -463,6 +464,7 @@ export function DatasetWorkbench() {
               </div>
             )}
           </section>
+          <AdvancedAnalysis key={`${dataset.id}:${dataset.sheet ?? "csv"}`} dataset={dataset} />
         </>
       )}
     </div>

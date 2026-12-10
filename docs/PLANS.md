@@ -2,7 +2,7 @@
 
 Evidence and status live in `PROGRESS.md`; full scope is in `OVERNIGHT_MISSION.md`.
 
-1. **In progress — analytical workspace.** Expose validated descriptive, filtering, grouped, contribution, trend, comparison, correlation, outlier, and cleaning-preview tools through bilingual controls. Accept when a user can select compatible columns, run calculations on an uploaded file, and see evidence, row scope, and limitations.
+1. **Partially implemented — analytical workspace.** Descriptive, grouped, contribution, trend, correlation, outlier, and cleaning-preview tools are connected to bilingual controls. Add variance, distribution, richer filters, and domain-specific KPI definitions. Accept when supported operations can be selected with compatible columns, produce real evidence, and explain row scope and limitations.
 2. **Next — deterministic insights and dashboard.** Rank computed findings with explicit evidence and show them in the Insights and Dashboards routes. Accept when real data drives each card/chart and filters recompute results.
 3. **Next — Excel report builder.** Let users choose analytical sections; verify exported values, injection protection, and unchanged originals.
 4. **Next — knowledge and agent readiness.** Expand source-verified guidance and retrieval; connect runtime planning to validated tools. Confirm the Lovable gateway contract before implementing model calls; keep calls disabled without authorization.

@@ -30,3 +30,10 @@ This is a local single-user service. There is no authentication, tenant isolatio
 The Lovable gateway adapter is not implemented. Tomorrow: confirm its approved server-side endpoint and model/tool-call contract, provision `LOVABLE_API_KEY` in Lovable Secrets, select `ANALYST_AI_MODEL` server-side, review what computed evidence may leave the service, implement and test the bounded gateway request/response and timeout path, then enable AI UI. The unauthenticated service must stay local until access control and tenant isolation exist.
 
 Run locally from the repository root in separate PowerShell terminals: `& .\backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000`; `Copy-Item .env.example .env.local` if needed, then `bun run dev`. No dependencies were added in this session. Next development task: expose selected validated analytical tools in the bilingual dataset UI with explicit metric definitions.
+
+## Persistent product mission — workspace slice
+
+- Mission and measurable backlog saved in `OVERNIGHT_MISSION.md` and `PLANS.md`.
+- The dataset page now exposes descriptive statistics, grouped comparison, contribution, trend/growth, correlation, outlier flags, and cleaning preview through bilingual controls. It supports an optional exact-value filter, column-type-based choices, actual result charts/tables, row counts, and limitations. This is a first usable subset of Phase A; variance, distribution, richer filters, and business-specific KPI definitions remain.
+- Consolidated TypeScript, targeted ESLint, and production build passed. No browser, Playwright, screenshot, or visual inspection was run; 320px and RTL acceptance remain deferred.
+- Local commit for context: `2ea36b3`. The workspace slice is committed separately. No push is authorized by this mission.

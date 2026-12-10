@@ -44,6 +44,37 @@ export type AnalysisResult = {
   used_rows: number;
 };
 
+export type ToolResult = {
+  tool: string;
+  result: {
+    groups?: { group: string; value: number; share_percent?: number }[];
+    periods?: { period: string; value: number; growth_percent: number | null }[];
+    total_groups?: number;
+    non_missing?: number;
+    missing?: number;
+    mean?: number;
+    median?: number;
+    sum?: number;
+    min?: number;
+    max?: number;
+    std_sample?: number | null;
+    paired_rows?: number;
+    pearson_r?: number | null;
+    outlier_count?: number | null;
+    lower_bound?: number;
+    upper_bound?: number;
+    rows_before?: number;
+    rows_after?: number;
+    removed_rows?: number;
+  };
+  provenance: {
+    source_rows: number;
+    filtered_rows: number;
+    limitations: string[];
+    missing_treatment: string;
+  };
+};
+
 export const api = {
   uploadDataset(file: File, onProgress?: (percent: number) => void): Promise<DatasetProfile> {
     if (!API_BASE_URL) return Promise.reject(new ApiError(0, "API base URL is not configured"));
@@ -85,4 +116,9 @@ export const api = {
   originalUrl: (id: string) => `${API_BASE_URL}/datasets/${encodeURIComponent(id)}/original`,
   exportUrl: (id: string, sheet?: string | null) =>
     `${API_BASE_URL}/datasets/${encodeURIComponent(id)}/export.xlsx${sheet ? `?sheet=${encodeURIComponent(sheet)}` : ""}`,
+  runTool: (id: string, sheet: string | null, tool: string, parameters: Record<string, unknown>) =>
+    apiRequest<ToolResult>(`/datasets/${encodeURIComponent(id)}/tools`, {
+      method: "POST",
+      body: JSON.stringify({ sheet, tool, parameters }),
+    }),
 };
