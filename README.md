@@ -8,6 +8,8 @@ This project was built with [Lovable](https://lovable.dev).
 
 ## Local data analysis development
 
+From the repository root, run `& .\scripts\dev.ps1` in PowerShell to start both services on loopback. The script requires the existing backend virtual environment and Bun, creates `.env.local` from `.env.example` if absent, and stops its backend process when you exit. Backend logs are stored in ignored `backend/.data`.
+
 The dataset API is a **local, single-user development service**. Do not expose it publicly; it has no authentication or tenant isolation. From the repository root, start each process in a separate PowerShell terminal:
 
 ```powershell
