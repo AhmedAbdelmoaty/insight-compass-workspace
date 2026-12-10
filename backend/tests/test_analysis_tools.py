@@ -48,3 +48,18 @@ def test_validation_and_empty_cases(frame):
     empty = run_tool(frame, "describe_column", {"column": "value", "filters": [{"column": "segment", "operator": "eq", "value": "Z"}]})
     assert empty["result"]["non_missing"] == 0
     assert empty["provenance"]["limitations"]
+
+
+def test_distribution_and_pairwise_variance():
+    frame = pd.DataFrame({"actual": [0.0, 1.0, 2.0, None], "target": [0.0, 2.0, 1.0, 9.0]})
+    histogram = run_tool(frame, "analyze_distribution", {"column": "actual", "bins": 2})["result"]
+    assert histogram["used_rows"] == 3
+    assert sum(item["count"] for item in histogram["bins"]) == 3
+    assert histogram["bins"][0]["count"] == 1
+    variance = run_tool(frame, "analyze_variance", {"first": "actual", "second": "target"})["result"]
+    assert variance["paired_rows"] == 3
+    assert variance["total_difference"] == 0
+    constant = run_tool(pd.DataFrame({"x": [4, 4, 4]}), "analyze_distribution", {"column": "x"})["result"]
+    assert constant["bins"] == [{"lower": 4.0, "upper": 4.0, "count": 3}]
+    with pytest.raises(ToolError):
+        run_tool(frame, "analyze_distribution", {"column": "actual", "bins": 21})

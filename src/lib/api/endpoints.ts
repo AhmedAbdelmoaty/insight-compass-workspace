@@ -67,6 +67,9 @@ export type ToolResult = {
     outlier_count?: number | null;
     lower_bound?: number;
     upper_bound?: number;
+    total_difference?: number | null;
+    mean_difference?: number | null;
+    bins?: { lower: number; upper: number; count: number }[];
     rows_before?: number;
     rows_after?: number;
     removed_rows?: number;

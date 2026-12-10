@@ -19,6 +19,8 @@ type Kind =
   | "analyze_contribution"
   | "analyze_trends"
   | "analyze_correlation"
+  | "analyze_variance"
+  | "analyze_distribution"
   | "detect_outliers"
   | "clean_dataset";
 
@@ -67,7 +69,8 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
     (trend && !dateColumn) ||
     (needsMetric && !metric) ||
     (grouped && !selectedDimension) ||
-    (kind === "analyze_correlation" && (!second || second === metric));
+    ((kind === "analyze_correlation" || kind === "analyze_variance") &&
+      (!second || second === metric));
 
   const run = async () => {
     if (unavailable) return;
@@ -76,7 +79,7 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
         ? [{ column: filterColumn, operator: "eq", value: filterValue.trim() }]
         : [];
     let parameters: Record<string, unknown> = { filters };
-    if (kind === "describe_column" || kind === "detect_outliers")
+    if (kind === "describe_column" || kind === "detect_outliers" || kind === "analyze_distribution")
       parameters = { ...parameters, column: metric };
     if (grouped)
       parameters = {
@@ -93,7 +96,8 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
         operation,
         metric: operation === "count" ? null : metric,
       };
-    if (kind === "analyze_correlation") parameters = { ...parameters, first: metric, second };
+    if (kind === "analyze_correlation" || kind === "analyze_variance")
+      parameters = { ...parameters, first: metric, second };
     if (kind === "clean_dataset")
       parameters = {
         ...parameters,
@@ -114,6 +118,7 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
 
   const groups = result?.result.groups ?? [];
   const periods = result?.result.periods ?? [];
+  const bins = result?.result.bins ?? [];
   const details: [string, number | null | undefined][] =
     kind === "describe_column"
       ? [
@@ -137,13 +142,19 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
               [a.lowerBound, result?.result.lower_bound],
               [a.upperBound, result?.result.upper_bound],
             ]
-          : kind === "clean_dataset"
+          : kind === "analyze_variance"
             ? [
-                [a.rowsBefore, result?.result.rows_before],
-                [a.rowsAfter, result?.result.rows_after],
-                [a.removedRows, result?.result.removed_rows],
+                [a.pairedRows, result?.result.paired_rows],
+                [a.totalDifference, result?.result.total_difference],
+                [a.meanDifference, result?.result.mean_difference],
               ]
-            : [];
+            : kind === "clean_dataset"
+              ? [
+                  [a.rowsBefore, result?.result.rows_before],
+                  [a.rowsAfter, result?.result.rows_after],
+                  [a.removedRows, result?.result.removed_rows],
+                ]
+              : [];
 
   return (
     <section aria-labelledby="advanced-title" className="border-t border-border pt-5">
@@ -170,6 +181,12 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
             </option>
             <option value="analyze_correlation" disabled={numeric.length < 2}>
               {a.correlation}
+            </option>
+            <option value="analyze_variance" disabled={numeric.length < 2}>
+              {a.variance}
+            </option>
+            <option value="analyze_distribution" disabled={!numeric.length}>
+              {a.distribution}
             </option>
             <option value="detect_outliers">{a.outliers}</option>
             <option value="clean_dataset">{a.clean}</option>
@@ -266,7 +283,7 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
             </label>
           </>
         )}
-        {kind === "analyze_correlation" && (
+        {(kind === "analyze_correlation" || kind === "analyze_variance") && (
           <label className="text-sm font-medium">
             {a.secondMetric}
             <select
@@ -442,6 +459,50 @@ export function AdvancedAnalysis({ dataset }: { dataset: DatasetProfile }) {
                         <td className="p-2 text-end">
                           {row.growth_percent == null ? "—" : `${format(row.growth_percent)}%`}
                         </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+          {bins.length > 0 && (
+            <>
+              <div className="h-64 w-full" role="img" aria-label={a.distribution}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={bins.map((bin) => ({
+                      range: `${format(bin.lower)}–${format(bin.upper)}`,
+                      count: bin.count,
+                    }))}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="range" tick={{ fontSize: 10 }} />
+                    <YAxis allowDecimals={false} />
+                    <Tooltip />
+                    <Bar dataKey="count" fill="var(--primary)" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr>
+                      <th scope="col" className="p-2 text-start">
+                        {a.range}
+                      </th>
+                      <th scope="col" className="p-2 text-end">
+                        {a.count}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bins.map((bin, index) => (
+                      <tr key={index} className="border-t">
+                        <th scope="row" className="p-2 text-start font-normal">
+                          {format(bin.lower)} – {format(bin.upper)}
+                        </th>
+                        <td className="p-2 text-end">{format(bin.count)}</td>
                       </tr>
                     ))}
                   </tbody>

@@ -6,6 +6,7 @@ import math
 import numbers
 from typing import Any, Literal
 
+import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -55,6 +56,11 @@ class OutlierArgs(FilterArgs):
     multiplier: float = Field(default=1.5, gt=0, le=10)
 
 
+class DistributionArgs(FilterArgs):
+    column: str
+    bins: int = Field(default=8, ge=2, le=20)
+
+
 class CleanArgs(FilterArgs):
     drop_duplicates: bool = False
     drop_missing_in: list[str] = Field(default_factory=list, max_length=20)
@@ -73,6 +79,7 @@ SCHEMAS: dict[str, type[StrictArgs]] = {
     "analyze_contribution": GroupArgs,
     "analyze_correlation": PairArgs,
     "detect_outliers": OutlierArgs,
+    "analyze_distribution": DistributionArgs,
     "discover_insights": StrictArgs,
     "clean_dataset": CleanArgs,
 }
@@ -238,6 +245,15 @@ def run_tool(frame: pd.DataFrame, tool: str, parameters: dict[str, Any] | None =
             result = {"outlier_count": int(((values < lower) | (values > upper)).sum()), "lower_bound": _finite(lower), "upper_bound": _finite(upper), "method": "Tukey IQR"}
             if iqr == 0:
                 limitations.append("IQR is zero; this rule flags all values differing from the quartiles.")
+    elif tool == "analyze_distribution":
+        values = _column(data, args.column, numeric=True).dropna()
+        if values.empty:
+            result = {"bins": [], "used_rows": 0, "method": "equal-width numeric histogram"}
+        elif values.min() == values.max():
+            result = {"bins": [{"lower": _finite(values.iloc[0]), "upper": _finite(values.iloc[0]), "count": len(values)}], "used_rows": len(values), "method": "single-value distribution"}
+        else:
+            counts, edges = np.histogram(values.to_numpy(dtype=float), bins=args.bins)
+            result = {"bins": [{"lower": _finite(edges[i]), "upper": _finite(edges[i + 1]), "count": int(count)} for i, count in enumerate(counts)], "used_rows": len(values), "method": "equal-width numeric histogram; each value belongs to one bin"}
     elif tool == "discover_insights":
         facts = []
         for name in data.columns[:20]:

@@ -71,3 +71,8 @@ Run locally from the repository root in separate PowerShell terminals: `& .\back
 - Replaced the AI Analyst placeholder with a bilingual guided workflow. Users state a question, choose Analyst or Analytical Thinking mode, and select an overview, group comparison, or trend based on real column types. The page calls the bounded validated workflow, displays computed evidence and relevant retrieved knowledge, and asks clarification questions in Thinking mode.
 - No model answer is simulated. The page states AI interpretation is unavailable. Four focused workflow tests, Ruff, TypeScript, targeted ESLint, and one production build passed. No browser testing was run.
 - Official Lovable gateway request/response contract was not found in the consulted official sources. `AI_ACTIVATION.md` lists the exact server-side and privacy steps required before any model call. The local unauthenticated service is not ready for public access.
+
+## Distribution and variance slice
+
+- Added a validated equal-width numeric histogram tool with fixed-value and empty-data handling, plus user-facing distribution chart/table. Added paired numeric variance controls and output (actual minus target) in the bilingual dataset workspace.
+- Focused numerical fixtures cover bin totals, fixed values, missing pairs, and invalid bin counts. Ruff, TypeScript, targeted ESLint, and a consolidated production build passed. Visual acceptance remains deferred.
