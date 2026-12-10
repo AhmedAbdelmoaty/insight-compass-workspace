@@ -78,7 +78,6 @@ export function ChatComposer({
           <ArrowUp className="size-4" aria-hidden />
         </button>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">{t.chat.note}</p>
     </form>
   );
 }
