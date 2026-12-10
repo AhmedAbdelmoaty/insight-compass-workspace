@@ -23,39 +23,40 @@ if (-not (Test-Path -LiteralPath $backendLocalEnv)) {
 }
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 
-$portProbe = [System.Net.Sockets.TcpClient]::new()
-try {
-    $attempt = $portProbe.ConnectAsync('127.0.0.1', 8000)
-    if ($attempt.Wait(500) -and $portProbe.Connected) {
-        throw 'Port 8000 is already in use. Stop the existing backend before starting a new development session.'
-    }
-} finally {
-    $portProbe.Dispose()
-}
-
 $backendProcess = $null
+$runId = [Guid]::NewGuid().ToString('N')
+$backendLog = Join-Path $logDir "dev-backend-$runId.err.log"
 try {
-    $backendProcess = Start-Process -FilePath $backendPython -ArgumentList @('-m', 'uvicorn', 'backend.app.main:app', '--host', '127.0.0.1', '--port', '8000') -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logDir 'dev-backend.out.log') -RedirectStandardError (Join-Path $logDir 'dev-backend.err.log')
-    $ready = $false
-    for ($attempt = 0; $attempt -lt 30; $attempt++) {
-        Start-Sleep -Milliseconds 250
+    # Let the OS allocate the backend port atomically. Read only this process's startup log.
+    $backendProcess = Start-Process -FilePath $backendPython -ArgumentList @('-m', 'uvicorn', 'backend.app.main:app', '--host', '127.0.0.1', '--port', '0', '--no-access-log') -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru -RedirectStandardError $backendLog
+    $backendUrl = $null
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
         if ($backendProcess.HasExited) { break }
-        try {
-            $status = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/health' -TimeoutSec 1
-            if ($status.status -eq 'ok') { $ready = $true; break }
-        } catch { }
+        $line = Select-String -LiteralPath $backendLog -Pattern 'Uvicorn running on (http://127\.0\.0\.1:\d+)' -ErrorAction SilentlyContinue | Select-Object -Last 1
+        if ($line) {
+            $backendUrl = $line.Matches[0].Groups[1].Value
+            break
+        }
+        Start-Sleep -Milliseconds 250
     }
-    if (-not $ready -or $backendProcess.HasExited) {
-        throw "Backend did not start. Check $logDir\dev-backend.err.log"
+    if (-not $backendUrl -or $backendProcess.HasExited) {
+        throw "Backend did not start. Check $backendLog"
     }
-    Write-Host 'Backend ready at http://127.0.0.1:8000'
+
+    $env:VITE_API_BASE_URL = $backendUrl
+    Write-Host "Backend ready at $backendUrl"
     Write-Host 'Starting frontend. Press Ctrl+C to stop both processes.'
     Push-Location $projectRoot
-    try { & npm.cmd run dev:frontend -- --host 127.0.0.1 }
-    finally { Pop-Location }
+    try {
+        & npm.cmd run dev:frontend -- --host 127.0.0.1
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    } finally {
+        Pop-Location
+    }
 }
 finally {
     if ($backendProcess -and -not $backendProcess.HasExited) {
-        Stop-Process -Id $backendProcess.Id -ErrorAction SilentlyContinue
+        # Windows venv Python can launch a child interpreter.
+        & taskkill.exe /PID $backendProcess.Id /T /F 2>$null | Out-Null
     }
 }

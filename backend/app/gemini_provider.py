@@ -1,106 +1,95 @@
-"""Official Google Gen AI SDK adapter. No file contents or credentials leave this module."""
+"""Gemini transport with a single retry budget per generation."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import re
 
-logger = logging.getLogger(__name__)
-
+import httpx
 from google import genai
 from google.genai import errors, types
 
-from backend.app.ai_provider import (
-    InvalidProviderResponse,
-    ProviderReply,
-    ProviderRequest,
-    ProviderUnavailable,
-    ToolProposal,
-)
+from backend.app.ai_provider import InvalidProviderResponse, ProviderReply, ProviderRequest, ProviderUnavailable, ToolProposal
 from backend.app.config import setting
+
+logger = logging.getLogger(__name__)
+ATTEMPT_SECONDS = 24
+GENERATION_SECONDS = 51
+RETRYABLE = {408, 500, 502, 503, 504, 529}
+TOOL_NAMES = list(ToolProposal.model_json_schema()["properties"]["tool"]["enum"])
+TOOL = types.Tool(function_declarations=[types.FunctionDeclaration(
+    name="analyze_data",
+    description="Run one calculation when existing evidence cannot answer the question. Use exact field aliases. For a whole-column sum, average, or numeric count, use calculate_kpis with first_field only. Only use group_and_aggregate when a grouping column is requested; it requires group_field and operation.",
+    parameters_json_schema={
+        "type": "object",
+        "properties": {
+            "tool": {"type": "string", "enum": [name for name in TOOL_NAMES if name != "none"]},
+            **{key: {"type": "string"} for key in ("first_field", "second_field", "group_field", "date_field")},
+            "operation": {"type": "string", "enum": ["count", "sum", "mean"]},
+            "period": {"type": "string", "enum": ["month", "quarter", "year"]},
+        },
+        "required": ["tool"],
+    },
+)])
 
 
 class GeminiProvider:
     def __init__(self, api_key: str | None = None):
         self._key = api_key if api_key is not None else setting("GEMINI_API_KEY")
-        self._input_tokens = 0
-        self._output_tokens = 0
-        self._usage_reported = False
 
-    async def _generate(self, request: ProviderRequest, schema: type, instruction: str):
+    async def complete(self, request: ProviderRequest) -> ProviderReply:
         if not self._key:
             raise ProviderUnavailable("Gemini API key is not configured")
         context = {key: value for key, value in request.context.items() if key != "instruction"}
         config = types.GenerateContentConfig(
-            system_instruction=f"{request.context.get('instruction', '')}\n{instruction}",
-            response_mime_type="application/json",
-            response_schema=schema,
-            temperature=0.2,
-            max_output_tokens=max(4096, request.max_output_tokens),
+            system_instruction=(
+                f"{request.context.get('instruction', '')}\n"
+                "Answer naturally in context.language. If you need a calculation, request the registered tool. "
+                "Use only computed evidence. Leave computed figures to the application's results display. "
+                "Explain the meaning, method, and limitations without restating numbers or internal evidence IDs. "
+                "Never claim that a calculation ran unless its result is in the evidence."
+            ),
+            max_output_tokens=request.max_output_tokens,
+            tools=[TOOL] if request.allow_tool else None,
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+            thinking_config=types.ThinkingConfig(thinking_level="MINIMAL") if re.match(r"gemini-3(?:[.\-])", request.model) and "flash" in request.model else None,
         )
-        for attempt in range(3):
-            try:
-                async with genai.Client(api_key=self._key, http_options=types.HttpOptions(timeout=60000)).aio as client:
-                    response = await client.models.generate_content(
-                        model=request.model,
-                        contents=json.dumps(context, ensure_ascii=False, allow_nan=False),
-                        config=config,
-                    )
-                break
-            except errors.APIError as exc:
-                logger.warning("Gemini attempt %s failed: HTTP %s", attempt + 1, exc.code)
-                if exc.code in {429, 500, 502, 503, 504} and attempt < 2:
-                    await asyncio.sleep(2 * 2**attempt)
-                    continue
-                raise ProviderUnavailable(f"Gemini request failed (HTTP {exc.code})") from exc
-            except (OSError, TimeoutError) as exc:
-                if attempt < 2:
-                    await asyncio.sleep(2 * 2**attempt)
-                    continue
-                raise ProviderUnavailable("Gemini service is unavailable") from exc
-            except Exception as exc:
-                raise ProviderUnavailable("Gemini request could not be completed") from exc
+        payload = json.dumps(context, ensure_ascii=False, allow_nan=False)
+        if len(payload.encode("utf-8")) > 48_000:
+            raise InvalidProviderResponse("Gemini context exceeded its size limit")
+        options = types.HttpOptions(timeout=ATTEMPT_SECONDS * 1000, retry_options=types.HttpRetryOptions(attempts=1))
+        async with genai.Client(api_key=self._key, vertexai=False, http_options=options).aio as client:
+            for attempt in range(2):
+                try:
+                    async with asyncio.timeout(ATTEMPT_SECONDS):
+                        response = await client.models.generate_content(model=request.model, contents=payload, config=config)
+                    break
+                except errors.APIError as exc:
+                    logger.warning("Gemini attempt %s returned HTTP %s", attempt + 1, exc.code)
+                    if exc.code not in RETRYABLE or attempt:
+                        raise ProviderUnavailable(f"Gemini request failed (HTTP {exc.code})") from exc
+                except (httpx.TransportError, OSError, TimeoutError) as exc:
+                    if attempt:
+                        raise ProviderUnavailable("Gemini connection failed or timed out") from exc
+                await asyncio.sleep(0.75)
+
+        calls = response.function_calls or []
+        if calls:
+            parts = response.candidates[0].content.parts if response.candidates and response.candidates[0].content else []
+            text = "\n".join(part.text for part in (parts or []) if part.text and not part.thought).strip()
+        else:
+            text = (response.text or "").strip()
+        tool_call = None
+        if request.allow_tool and len(calls) == 1 and calls[0].name == "analyze_data" and isinstance(calls[0].args, dict):
+            tool_call = calls[0].args
+        if not text and tool_call is None and not calls:
+            raise InvalidProviderResponse("Gemini returned no usable answer")
         usage = response.usage_metadata
-        if usage:
-            self._usage_reported = True
-            self._input_tokens += usage.prompt_token_count or 0
-            self._output_tokens += usage.candidates_token_count or 0
-        parsed = response.parsed
-        if parsed is None:
-            text = response.text
-            if not text or len(text) > 32_000:
-                raise InvalidProviderResponse("Gemini returned no usable structured response")
-            try:
-                parsed = json.loads(text)
-            except (TypeError, ValueError) as exc:
-                reason = response.candidates[0].finish_reason if response.candidates else "unknown"
-                raise InvalidProviderResponse(f"Gemini returned invalid JSON (finish reason: {reason})") from exc
-        try:
-            return schema.model_validate(parsed)
-        except ValueError as exc:
-            raise InvalidProviderResponse("Gemini returned an invalid response schema") from exc
-
-    async def propose_tool(self, request: ProviderRequest) -> ToolProposal:
-        return await self._generate(
-            request,
-            ToolProposal,
-            "Choose at most one useful read-only registered analytical tool. Use exact supplied available_fields aliases for tool parameters; when real column names are available use them to infer business meaning. For a dataset meaning question, choose none unless a calculation is necessary. Request clarification with tool=none if a consequential metric or aggregation is undefined. Never request cleaning execution.",
+        return ProviderReply(
+            answer=text[:6000] or None,
+            tool_call=tool_call if tool_call is not None else {} if calls else None,
+            usage_input_tokens=usage.prompt_token_count if usage else None,
+            usage_output_tokens=usage.candidates_token_count if usage else None,
         )
-
-    async def complete(self, request: ProviderRequest) -> ProviderReply:
-        try:
-            reply = await self._generate(
-                request,
-                ProviderReply,
-            "Answer the user directly, including dataset meaning when asked. Return evidence-backed observations as hypotheses where inferred, recommendations, limitations, or clarification questions. Each interpretation must cite existing evidence IDs. Use numbers only when directly supported by computed evidence; never invent numbers. Answer naturally and directly, without internal tool names or evidence IDs in the prose. Respond in the language specified by context.language. Suggest cleaning choices only as recommendations requiring confirmation; never claim cleaning ran.",
-        )
-        except InvalidProviderResponse:
-            # A malformed structured response gets one fresh generation.
-            reply = await self._generate(
-                request, ProviderReply,
-                "Return valid JSON matching the response schema. Answer the question directly using computed evidence and existing evidence IDs. Do not invent facts."
-            )
-        reply.usage_input_tokens = self._input_tokens if self._usage_reported else None
-        reply.usage_output_tokens = self._output_tokens if self._usage_reported else None
-        return reply

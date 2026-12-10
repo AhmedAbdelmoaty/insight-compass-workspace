@@ -63,7 +63,7 @@ export const translations = {
       working: "Analyzing your data…",
       dropFile: "Drop your CSV or Excel file here",
       consent:
-        "Send this question and redacted computed evidence to Gemini for AI interpretation (one request).",
+        "Use Gemini for this conversation. Shares your questions, column names, and computed summaries.",
       providerFailed:
         "Gemini did not respond successfully. The calculations below are local results, not an AI answer.",
       providerResponded: "Gemini interpretation",
@@ -74,6 +74,7 @@ export const translations = {
       duplicates: "duplicate rows",
       values: "values",
       mean: "mean",
+      total: "sum",
       potentialOutliers: "potential outliers",
       cleaningProposal: "Cleaning review:",
       missingProposal:
@@ -512,7 +513,7 @@ export const translations = {
       analysisFailed: "تعذر إكمال التحليل. حاول مرة أخرى.",
       working: "جارٍ تحليل بياناتك…",
       dropFile: "أسقط ملف CSV أو Excel هنا",
-      consent: "أرسل هذا السؤال والأدلة المحسوبة المحجوبة إلى Gemini للتفسير (هذا الطلب فقط).",
+      consent: "استخدم Gemini في هذه المحادثة. يشارك أسئلتك وأسماء الأعمدة والملخصات المحسوبة.",
       providerFailed:
         "لم يستجب Gemini بنجاح. الحسابات أدناه نتائج محلية وليست إجابة من الذكاء الاصطناعي.",
       providerResponded: "تفسير Gemini",
@@ -523,6 +524,7 @@ export const translations = {
       duplicates: "صفوف مكررة",
       values: "قيم",
       mean: "متوسط",
+      total: "مجموع",
       potentialOutliers: "قيم شاذة محتملة",
       cleaningProposal: "مراجعة التنظيف:",
       missingProposal: "تحقق من سبب غياب القيم وكيفية استخدام المقياس قبل التعويض أو الحذف.",

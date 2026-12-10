@@ -1,5 +1,12 @@
 # Progress
 
+## Phase 1 stability (2026-12-10)
+
+- Gemini answers directly in plain text or selects one validated read-only tool. Explicit whole-column totals and averages use Python before the model responds. Session context includes recent questions and, with consent, column names and conservative semantic roles. The provider receives bounded summaries and aliases for group values.
+- The adapter owns a two-attempt budget for temporary server and network failures. Quota responses surface immediately. An invalid tool can be followed by a plain answer, and computed evidence remains available if generation fails.
+- The chat uses inline, dataset-scoped consent. Windows `npm run dev` allocates a loopback backend port and gives the frontend that URL. CSV import accepts common delimited UTF-8 and BOM UTF-16 exports and preserves long-filename uploads.
+- With installed SDK 1.75.0 and configured Gemini 3.5 Flash, the live API identified the synthetic invoice identifier, dimension and revenue measure. One tool request was unusable and recovered to a text answer. Subsequent checks hit HTTP 429, including the Arabic follow-up. The numerical workflow still computed the exact synthetic revenue total of 400. Focused tests exercise valid tool selection, malformed requests, timeouts and retry recovery without external calls.
+
 ## Conversation-first MVP acceptance (2026-12-10)
 
 - **Implemented:** Main navigation now opens a bilingual conversation with CSV/XLSX attachment, drag and drop, suggested prompts, per-tab conversation history, New Analysis, and follow-up questions using the same dataset. The primary navigation no longer exposes the specialist pages; their routes and backend tools remain available internally.

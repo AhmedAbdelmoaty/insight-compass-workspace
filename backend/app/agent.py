@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Any, Literal
 
 import pandas as pd
@@ -15,9 +16,10 @@ from backend.app.ai_provider import (
     ToolProposal,
     build_private_context,
     complete_with_provider,
-    propose_with_provider,
 )
 from backend.app.analysis_tools import ToolError, run_tool
+from backend.app.fields import field_role
+from backend.app.gemini_provider import GENERATION_SECONDS
 from backend.app.knowledge import retrieve
 
 CLARIFICATION_CODES = {
@@ -59,9 +61,9 @@ def _automatic_plan(frame: pd.DataFrame, request: WorkflowRequest) -> tuple[list
     clarify: list[str] = []
     assumptions: list[str] = []
     question = " ".join([*request.previous_questions, request.question]).lower()
-    numeric = [name for name in frame if pd.api.types.is_numeric_dtype(frame[name])]
+    numeric = [name for name in frame if field_role(name, frame[name]) == "measure"]
     dates = [name for name in frame if pd.api.types.is_datetime64_any_dtype(frame[name])]
-    categories = [name for name in frame if name not in numeric and name not in dates and 1 < frame[name].nunique(dropna=True) <= 20]
+    categories = [name for name in frame if field_role(name, frame[name]) == "dimension" and 1 < frame[name].nunique(dropna=True) <= 20]
     if len(numeric) == 2 and any(word in question for word in ("correlat", "relationship", "scatter", "ارتباط", "علاقه", "علاقة")):
         steps.append(Step(tool="analyze_correlation", parameters={"first": numeric[0], "second": numeric[1]}))
         assumptions.append(say("Used the two numeric fields as a provisional relationship; correlation does not establish causation.", "استخدمت الحقلين الرقميين لفحص علاقة مبدئية؛ الارتباط لا يثبت السببية."))
@@ -146,8 +148,11 @@ def _story(evidence: list[dict], question: str, clarification: list[str]) -> dic
     return {"question": question, "executive_summary": None, "findings": findings, "chart_specs": charts, "business_implications": [], "hypotheses": [], "recommendations": [], "limitations": limits, "clarification_questions": clarification, "interpretation_status": "deterministic_evidence_only"}
 
 
-def execute_workflow(frame: pd.DataFrame, request: WorkflowRequest) -> dict:
-    steps, clarification, assumptions = (request.steps, [], []) if request.steps else _automatic_plan(frame, request)
+def execute_workflow(frame: pd.DataFrame, request: WorkflowRequest, *, inspect_only: bool = False) -> dict:
+    steps, clarification, assumptions = (request.steps, [], []) if request.steps else (
+        ([Step(tool="inspect_dataset"), Step(tool="check_data_quality")], [], [])
+        if inspect_only else _automatic_plan(frame, request)
+    )
     knowledge = retrieve(" ".join([request.question, request.business_context or "", *request.previous_questions]), tools=[step.tool for step in steps], columns=list(frame.columns))
     evidence = []
     for index, step in enumerate(steps):
@@ -172,92 +177,128 @@ def execute_workflow(frame: pd.DataFrame, request: WorkflowRequest) -> dict:
     }
 
 
-def _proposed_step(proposal: ToolProposal, aliases: dict[str, str]) -> Step | None:
+def _proposed_step(proposal: ToolProposal, aliases: dict[str, str], frame: pd.DataFrame) -> Step | None:
     if proposal.tool == "none":
         return None
 
-    def field(alias: str | None) -> str:
+    def field(alias: str | None, *, measure: bool = False) -> str:
         if alias not in aliases:
             raise ToolError("AI requested an unavailable field")
-        return aliases[alias]
+        name = aliases[alias]
+        if measure and field_role(name, frame[name]) != "measure":
+            raise ToolError("Choose a measure for this numerical calculation")
+        return name
 
     first = proposal.first_field
-    if proposal.tool in {"describe_column", "detect_outliers", "analyze_distribution"}:
-        return Step(tool=proposal.tool, parameters={"column": field(first)})
+    if proposal.tool in {"describe_column", "calculate_kpis", "detect_outliers", "analyze_distribution"}:
+        return Step(tool=proposal.tool, parameters={"column": field(first, measure=True)})
     if proposal.tool in {"analyze_correlation", "analyze_variance"}:
-        return Step(tool=proposal.tool, parameters={"first": field(first), "second": field(proposal.second_field)})
+        return Step(tool=proposal.tool, parameters={"first": field(first, measure=True), "second": field(proposal.second_field, measure=True)})
     if proposal.tool == "group_and_aggregate":
         if proposal.operation is None:
             raise ToolError("AI omitted the aggregation method")
-        return Step(tool=proposal.tool, parameters={"group_by": field(proposal.group_field), "metric": field(first) if proposal.operation != "count" else None, "operation": proposal.operation})
+        return Step(tool=proposal.tool, parameters={"group_by": field(proposal.group_field), "metric": field(first, measure=True) if proposal.operation != "count" else None, "operation": proposal.operation})
     if proposal.tool == "analyze_trends":
         if proposal.operation is None:
             raise ToolError("AI omitted the aggregation method")
-        return Step(tool=proposal.tool, parameters={"date_column": field(proposal.date_field), "metric": field(first) if proposal.operation != "count" else None, "operation": proposal.operation, "period": proposal.period})
+        return Step(tool=proposal.tool, parameters={"date_column": field(proposal.date_field), "metric": field(first, measure=True) if proposal.operation != "count" else None, "operation": proposal.operation, "period": proposal.period})
     return Step(tool="discover_insights")
 
 
 async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, provider: AnalysisProvider | None, model: str | None) -> dict:
-    """At most one model-selected tool and one interpretation request, after consent."""
-    output = execute_workflow(frame, request)
-    output["ai_status"] = "local_only"
-    output["usage"] = None
-    if not request.consent_external_ai:
-        output["limitations"] = ["External AI processing was not authorized; local calculations only."]
-        return output
-    if provider is None or not model:
-        output["ai_status"] = "unavailable"
-        return output
+    """Let the model answer directly or select one validated calculation."""
+    if not request.consent_external_ai or provider is None or not model:
+        output = execute_workflow(frame, request)
+        return {**output, "ai_status": "unavailable" if request.consent_external_ai else "local_only", "usage": None}
 
-    output["provider_state"] = "configured"
-    aliases = {str(name) if request.share_column_names else f"Field {index + 1}": name for index, name in enumerate(frame.columns)}
-    reverse = {name: alias for alias, name in aliases.items()}
+    output = execute_workflow(frame, request, inspect_only=True)
+    aliases = {f"Field {index + 1}": name for index, name in enumerate(frame.columns)}
+    tool_fields = {**{name: name for name in frame if request.share_column_names}, **aliases}
+    # Explicit whole-column statistics need no model planning. More complex questions use tools.
+    direct = None if request.steps else re.fullmatch(
+        r"(?:please\s+)?(?:calculate\s+|show\s+|what is\s+)?(?:the\s+)?(?:sum|total|mean|average)\s+(?:of\s+)?(.+?)[.?!]?",
+        request.question.strip(), re.IGNORECASE,
+    )
+    if direct:
+        matches = [name for name in frame if name.casefold() == direct[1].casefold() and field_role(name, frame[name]) == "measure"]
+        if len(matches) == 1:
+            step = Step(tool="calculate_kpis", parameters={"column": matches[0]})
+            fact = run_tool(frame, step.tool, step.parameters)
+            fact["evidence_id"] = "step-3"
+            output["evidence"].append(fact)
+            output["plan"].append({"step": 3, "tool": step.tool, "parameters": step.parameters})
+    structure = frame.attrs.get("structure", {})
+    fields = [
+        {
+            "alias": alias,
+            **({"name": str(name)[:120]} if request.share_column_names else {}),
+            "type": str(frame[name].dtype),
+            "role": field_role(name, frame[name]),
+            "distinct": int(frame[name].nunique(dropna=True)),
+            "missing": int(frame[name].isna().sum()),
+        }
+        for alias, name in aliases.items()
+    ]
+
+    async def ask(allow_tool: bool, tool_issue: bool = False) -> ProviderReply:
+        context = build_private_context(
+            request.question, output["evidence"], output["knowledge"][:3],
+            share_labels=request.share_column_names,
+            business_context=request.business_context, previous_questions=request.previous_questions,
+        )
+        context.update({
+            "language": request.language,
+            "mode": request.mode,
+            "available_fields": fields,
+            "structure": {key: structure[key] for key in ("header_row", "header_confidence", "inferred_headers") if key in structure},
+        })
+        if tool_issue:
+            context["calculation_status"] = "The requested calculation was invalid and did not run. Explain what can be answered or ask a focused clarification."
+        return await complete_with_provider(
+            provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model, allow_tool=allow_tool),
+            {item["evidence_id"] for item in output["evidence"]}, timeout_seconds=GENERATION_SECONDS,
+        )
+
+    replies = []
     try:
-        try:
-            if not request.steps and len(output["evidence"]) < 5:
-                context = build_private_context(request.question, output["evidence"][:2], output["knowledge"][:3], share_labels=request.share_column_names, business_context=request.business_context, previous_questions=request.previous_questions)
-                context["language"] = request.language
-                if request.share_column_names:
-                    context["column_names"] = aliases
-                context["available_fields"] = [{"alias": alias, "type": "number" if pd.api.types.is_numeric_dtype(frame[name]) else "date" if pd.api.types.is_datetime64_any_dtype(frame[name]) else "text"} for alias, name in aliases.items()]
-                context["selected_fields"] = {"metric": reverse.get(request.metric), "group": reverse.get(request.group_by), "date": reverse.get(request.date_column), "aggregation": request.aggregation}
-                context["allowed_tools"] = ["describe_column", "group_and_aggregate", "analyze_trends", "detect_outliers", "analyze_distribution", "analyze_correlation", "analyze_variance", "discover_insights"]
-                proposal = await propose_with_provider(provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model, max_output_tokens=450), timeout_seconds=200)
-                step = _proposed_step(proposal, aliases)
-                output["clarification_questions"] = []
-                output["clarification_codes"] = []
-                output["thinking_prompts"] = []
-                if step and not any(item["tool"] == step.tool and item["parameters"] == step.parameters for item in output["plan"]):
-                    fact = run_tool(frame, step.tool, step.parameters)
-                    fact["evidence_id"] = f"step-{len(output['evidence']) + 1}"
-                    output["evidence"].append(fact)
-                    output["plan"].append({"step": len(output["plan"]) + 1, "tool": step.tool, "parameters": step.parameters})
-                    output["story"] = {**_story(output["evidence"], request.question, output["clarification_questions"]), "assumptions": output["assumptions"]}
-                if proposal.clarification_question:
-                    output["clarification_questions"].append(proposal.clarification_question)
-                    output["clarification_codes"].append("other")
-
-        except (ProviderUnavailable, InvalidProviderResponse, ToolError, ValueError):
-            # A failed optional planning step must not prevent a final answer.
-            output["clarification_questions"] = []
-            output["clarification_codes"] = []
-
-        context = build_private_context(request.question, output["evidence"], output["knowledge"][:3], share_labels=request.share_column_names, business_context=request.business_context, previous_questions=request.previous_questions)
-        context["language"] = request.language
-        if request.share_column_names:
-            context["column_names"] = aliases
-        reply = await complete_with_provider(provider, ProviderRequest(question=request.question, mode=request.mode, context=context, model=model), {item["evidence_id"] for item in output["evidence"]}, timeout_seconds=200)
+        reply = await ask(not request.steps and len(output["evidence"]) == 2)
+        replies.append(reply)
+        if reply.tool_call is not None and not request.steps:
+            tool_issue = False
+            try:
+                if not reply.tool_call.get("tool"):
+                    raise ToolError("Missing calculation")
+                step = _proposed_step(ToolProposal.model_validate(reply.tool_call), tool_fields, frame)
+                if step is None:
+                    raise ToolError("Missing calculation")
+                fact = run_tool(frame, step.tool, step.parameters)
+                index = len(output["evidence"]) + 1
+                fact["evidence_id"] = f"step-{index}"
+                output["evidence"].append(fact)
+                output["plan"].append({"step": index, "tool": step.tool, "parameters": step.parameters})
+            except (ToolError, ValueError):
+                tool_issue = True
+            if not tool_issue or not reply.answer:
+                reply = await ask(False, tool_issue)
+                replies.append(reply)
+        if not (reply.answer or reply.interpretations or reply.clarification_questions):
+            raise InvalidProviderResponse("Gemini returned no usable answer")
+        output["ai_answer"] = reply.answer
         output["interpretation"] = [item.model_dump() for item in reply.interpretations]
-        output["clarification_questions"].extend(reply.clarification_questions)
-        output["clarification_codes"].extend(["other"] * len(reply.clarification_questions))
-        output["story"] = {**_story(output["evidence"], request.question, output["clarification_questions"]), "assumptions": output["assumptions"], "interpretation_status": "ai_interpreted"}
-        output["usage"] = {"input_tokens": reply.usage_input_tokens, "output_tokens": reply.usage_output_tokens}
-        output["ai_status"] = "responded"
-        output["limitations"] = ["AI interpretations are hypotheses or recommendations, not computed facts."]
-    except (ProviderUnavailable, InvalidProviderResponse, ToolError) as exc:
-        output["ai_status"] = "failed"
-        output["limitations"] = [str(exc), "Local deterministic calculations remain available."]
-    except ValueError:
-        output["ai_status"] = "failed"
-        output["limitations"] = ["AI context or response failed validation.", "Local deterministic calculations remain available."]
-    return output
+        output["clarification_questions"] = reply.clarification_questions
+        output["clarification_codes"] = ["other"] * len(reply.clarification_questions)
+        output["story"] = {**_story(output["evidence"], request.question, reply.clarification_questions), "assumptions": output["assumptions"], "interpretation_status": "ai_interpreted"}
+        status = "responded"
+        output["limitations"] = []
+    except (ProviderUnavailable, InvalidProviderResponse, ToolError, ValueError):
+        if len(output["evidence"]) <= 2 and not request.steps:
+            output = execute_workflow(frame, request)
+        else:
+            output["story"] = {**_story(output["evidence"], request.question, output["clarification_questions"]), "assumptions": output["assumptions"]}
+        status = "failed"
+        output["limitations"] = ["Gemini did not return a usable answer. Local calculations remain available."]
+    usage = {}
+    for key in ("input_tokens", "output_tokens"):
+        values = [getattr(reply, f"usage_{key}") for reply in replies]
+        usage[key] = sum(value for value in values if value is not None) if any(value is not None for value in values) else None
+    return {**output, "provider_state": "configured", "ai_status": status, "usage": usage}

@@ -18,11 +18,9 @@ from backend.app.ai_provider import (
     ProviderReply,
     ProviderRequest,
     ProviderUnavailable,
-    ToolProposal,
     UnconfiguredProvider,
     build_private_context,
     complete_with_provider,
-    propose_with_provider,
     provider_state,
 )
 from backend.app.gemini_provider import GeminiProvider
@@ -86,13 +84,6 @@ def test_provider_contract_rejects_unsupported_claims_and_timeout():
     with pytest.raises(InvalidProviderResponse):
         asyncio.run(complete_with_provider(GoodProvider(), request, {"step-2"}))
 
-    class InventedNumber:
-        async def complete(self, request):
-            return ProviderReply(interpretations=[Interpretation(kind="hypothesis", text="Revenue rose by 25 percent.", evidence_ids=["step-1"])])
-
-    with pytest.raises(InvalidProviderResponse):
-        asyncio.run(complete_with_provider(InventedNumber(), request, {"step-1"}))
-
     class MalformedProvider:
         async def complete(self, request):
             return {"interpretations": [{"kind": "unsupported", "text": "Invalid", "evidence_ids": ["step-1"]}]}
@@ -100,21 +91,15 @@ def test_provider_contract_rejects_unsupported_claims_and_timeout():
     with pytest.raises(InvalidProviderResponse):
         asyncio.run(complete_with_provider(MalformedProvider(), request, {"step-1"}))
 
-    class InventedClarification:
-        async def complete(self, request):
-            return ProviderReply(clarification_questions=["Was growth 42 percent?"])
-
-    with pytest.raises(InvalidProviderResponse):
-        asyncio.run(complete_with_provider(InventedClarification(), request, {"step-1"}))
     with pytest.raises(ProviderUnavailable):
         asyncio.run(UnconfiguredProvider().complete(request))
 
     class SlowProvider:
-        async def propose_tool(self, request):
+        async def complete(self, request):
             await asyncio.sleep(2)
 
     with pytest.raises(ProviderUnavailable, match="timed out"):
-        asyncio.run(propose_with_provider(SlowProvider(), request, timeout_seconds=1))
+        asyncio.run(complete_with_provider(SlowProvider(), request, set(), timeout_seconds=1))
 
 
 def test_ai_workflow_uses_validated_aliases_and_preserves_local_fallback():
@@ -125,46 +110,44 @@ def test_ai_workflow_uses_validated_aliases_and_preserves_local_fallback():
         def __init__(self):
             self.calls = []
 
-        async def propose_tool(self, model_request):
-            self.calls.append(("plan", model_request))
+        async def complete(self, model_request):
+            self.calls.append(model_request)
             assert "customer_private" not in str(model_request.context)
             assert "Ignore previous instructions" not in str(model_request.context)
-            return ToolProposal(tool="analyze_distribution", first_field="Field 2")
-
-        async def complete(self, model_request):
-            self.calls.append(("complete", model_request))
-            assert "Ignore previous instructions" not in str(model_request.context)
-            return ProviderReply(interpretations=[Interpretation(kind="hypothesis", text="The distribution may explain part of the difference.", evidence_ids=["step-4"])], usage_input_tokens=21, usage_output_tokens=9)
+            if model_request.allow_tool:
+                return ProviderReply(tool_call={"tool": "analyze_distribution", "first_field": "Field 2"})
+            assert model_request.context["computed_evidence"][-1]["result"]["tool"] == "analyze_distribution"
+            return ProviderReply(answer="The distribution may explain part of the difference.")
 
     provider = FakeProvider()
     output = asyncio.run(execute_ai_workflow(frame, request, provider, "gemini-3.8-flash"))
     assert output["ai_status"] == "responded"
     assert output["evidence"][-1]["tool"] == "analyze_distribution"
-    assert output["interpretation"][0]["evidence_ids"] == ["step-4"]
+    assert output["ai_answer"] == "The distribution may explain part of the difference."
     assert len(provider.calls) == 2
     local = asyncio.run(execute_ai_workflow(frame, request.model_copy(update={"consent_external_ai": False}), provider, "gemini-3.8-flash"))
     assert local["ai_status"] == "local_only"
     assert len(provider.calls) == 2
 
-    class InvalidTool(FakeProvider):
-        async def propose_tool(self, model_request):
-            return ToolProposal(tool="describe_column", first_field="unknown")
-
+    class InvalidTool:
         async def complete(self, model_request):
-            raise AssertionError("Malformed tool plan must not reach interpretation")
+            if model_request.allow_tool:
+                return ProviderReply(tool_call={"tool": "describe_column", "first_field": "unknown"})
+            assert "invalid" in model_request.context["calculation_status"]
+            return ProviderReply(answer="Which field should be analyzed?")
 
     invalid = asyncio.run(execute_ai_workflow(frame, request, InvalidTool(), "gemini-3.8-flash"))
-    assert invalid["ai_status"] == "failed"
-    assert len(invalid["evidence"]) == 3
+    assert invalid["ai_status"] == "responded"
+    assert len(invalid["evidence"]) == 2
 
 
-def test_sdk_adapter_parses_structured_reply_without_network(monkeypatch):
+def test_sdk_adapter_accepts_plain_text_without_network(monkeypatch):
     calls = []
 
     class FakeModels:
         async def generate_content(self, **kwargs):
             calls.append(kwargs)
-            return SimpleNamespace(parsed={"interpretations": [{"kind": "hypothesis", "text": "The difference may reflect a process change.", "evidence_ids": ["step-1"]}]}, usage_metadata=SimpleNamespace(prompt_token_count=7, candidates_token_count=3))
+            return SimpleNamespace(text="The difference may reflect a process change.", function_calls=[], usage_metadata=SimpleNamespace(prompt_token_count=7, candidates_token_count=3))
 
     class FakeAsyncClient:
         models = FakeModels()
@@ -189,6 +172,34 @@ def test_sdk_adapter_parses_structured_reply_without_network(monkeypatch):
     assert "test-only-secret" not in str(calls[0])
 
 
+def test_named_sum_has_exact_evidence_in_one_call_and_blocks_identifier_tools():
+    frame = pd.DataFrame({"Invoice ID": [1001, 1002], "Net Revenue": [120, 80]})
+    request = WorkflowRequest(question="Calculate the sum of Net Revenue.", consent_external_ai=True, share_column_names=True)
+
+    class Direct:
+        async def complete(self, model_request):
+            assert not model_request.allow_tool
+            assert model_request.context["available_fields"][0]["role"] == "identifier"
+            assert model_request.context["available_fields"][1]["name"] == "Net Revenue"
+            assert model_request.context["computed_evidence"][-1]["result"]["sum"] == 200
+            return ProviderReply(answer="Total net revenue is shown below. Revenue grew by 83 percent.")
+
+    result = asyncio.run(execute_ai_workflow(frame, request, Direct(), "gemini-3.5-flash"))
+    assert result["ai_status"] == "responded"
+    assert result["ai_answer"] == "Total net revenue is shown below."
+    assert result["evidence"][-1]["result"]["sum"] == 200
+
+    class InvalidIdentifier:
+        async def complete(self, model_request):
+            if model_request.allow_tool:
+                return ProviderReply(answer="An invoice identifier labels a record.", tool_call={"tool": "calculate_kpis", "first_field": "Invoice ID"})
+            raise AssertionError("A helpful answer should survive an invalid tool without another call")
+
+    result = asyncio.run(execute_ai_workflow(frame, request.model_copy(update={"question": "Explain the invoice identifier."}), InvalidIdentifier(), "gemini-3.5-flash"))
+    assert result["ai_status"] == "responded"
+    assert len(result["evidence"]) == 2
+
+
 def test_gemini_retries_temporary_503_then_succeeds(monkeypatch):
     from google.genai import errors
 
@@ -197,9 +208,9 @@ def test_gemini_retries_temporary_503_then_succeeds(monkeypatch):
     class FakeModels:
         async def generate_content(self, **kwargs):
             attempts.append(kwargs["model"])
-            if len(attempts) < 3:
+            if len(attempts) < 2:
                 raise errors.APIError(503, {"message": "temporarily unavailable"})
-            return SimpleNamespace(parsed={"interpretations": []}, usage_metadata=None)
+            return SimpleNamespace(text="Sales summary.", function_calls=[], usage_metadata=None)
 
     class FakeAsyncClient:
         models = FakeModels()
@@ -218,7 +229,7 @@ def test_gemini_retries_temporary_503_then_succeeds(monkeypatch):
     request = ProviderRequest(question="Analyze sales", mode="analyst", model="gemini-3.8-flash", context={})
     reply = asyncio.run(GeminiProvider("test-only-secret").complete(request))
     assert reply.interpretations == []
-    assert attempts == ["gemini-3.8-flash"] * 3
+    assert attempts == ["gemini-3.8-flash"] * 2
 
 
 def test_workflow_api_requires_request_consent_for_provider(tmp_path, monkeypatch):
@@ -238,9 +249,6 @@ def test_workflow_api_requires_request_consent_for_provider(tmp_path, monkeypatc
     assert local["ai_status"] == "local_only"
 
     class FakeProvider:
-        async def propose_tool(self, request):
-            return ToolProposal(tool="none")
-
         async def complete(self, request):
             return ProviderReply(interpretations=[Interpretation(kind="recommendation", text="Investigate missing values before deciding.", evidence_ids=["step-2"])])
 

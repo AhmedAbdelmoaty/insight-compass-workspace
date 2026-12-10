@@ -55,6 +55,7 @@ export type ToolResult = {
   tool: string;
   result: {
     columns?: { name: string; type: string }[];
+    column?: string;
     rows?: number;
     missing_by_column?: Record<string, number>;
     duplicate_rows?: number;
@@ -149,6 +150,7 @@ export type PowerBiGuidance = {
 };
 
 export type WorkflowResponse = {
+  ai_answer?: string | null;
   mode: "analyst" | "thinking";
   provider_state: "unconfigured" | "configured";
   ai_status: "local_only" | "unavailable" | "responded" | "failed";

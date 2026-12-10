@@ -24,7 +24,9 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
           maximumFractionDigits: 3,
         }).format(value);
   const quality = analysis.evidence.find((item) => item.tool === "check_data_quality");
-  const summary = analysis.evidence.find((item) => item.tool === "describe_column");
+  const summary = analysis.evidence.find((item) =>
+    ["describe_column", "calculate_kpis"].includes(item.tool),
+  );
   const group = analysis.evidence.find((item) => item.tool === "group_and_aggregate");
   const trend = analysis.evidence.find((item) => item.tool === "analyze_trends");
   const distribution = analysis.evidence.find((item) => item.tool === "analyze_distribution");
@@ -40,12 +42,17 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
   const label = (text: string) => (text.length > 12 ? `${text.slice(0, 11)}…` : text);
   return (
     <div className="space-y-4 text-sm">
-      {analysis.ai_status === "failed" && (
+      {analysis.ai_answer && (
+        <p dir="auto" className="whitespace-pre-wrap">
+          {analysis.ai_answer}
+        </p>
+      )}
+      {(analysis.ai_status === "failed" || analysis.ai_status === "unavailable") && (
         <p
           role="alert"
           className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive"
         >
-          {locale === "ar" ? "تعذر إكمال الرد الآن. حاول مرة أخرى." : "I could not complete the answer. Please try again."}
+          {c.providerFailed}
         </p>
       )}
       {analysis.ai_status === "local_only" && (
@@ -64,6 +71,9 @@ export function AnalysisResult({ analysis }: { analysis: WorkflowResponse }) {
         )}
         {summary?.result.non_missing != null && summary.result.mean != null && (
           <>
+            <span className="rounded-lg bg-muted px-3 py-1.5">
+              {summary.result.column} · {c.total}: {format(summary.result.sum)}
+            </span>
             <span className="rounded-lg bg-muted px-3 py-1.5">
               {c.values}: {format(summary.result.non_missing)}
             </span>

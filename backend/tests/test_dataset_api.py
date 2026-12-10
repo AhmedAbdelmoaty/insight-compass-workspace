@@ -32,6 +32,17 @@ def test_csv_profile_and_grounded_grouped_analysis(tmp_path, monkeypatch):
     assert api.post(f"/datasets/{dataset_id}/analyze", json={"group_by": "unknown", "operation": "count"}).status_code == 422
 
 
+def test_excel_style_csv_delimiter_and_long_filename(tmp_path, monkeypatch):
+    api = client(tmp_path, monkeypatch)
+    source = "Region;Sales\r\nNorth;120\r\nSouth;80\r\n".encode("utf-16")
+    response = api.post("/datasets", files={"file": ("x" * 190 + ".csv", source)})
+    assert response.status_code == 201
+    summary = response.json()
+    assert [column["name"] for column in summary["columns"]] == ["Region", "Sales"]
+    assert summary["columns"][1]["mean"] == 100
+    assert api.get(f"/datasets/{summary['id']}/original").content == source
+
+
 def test_xlsx_sheet_selection_and_rejection(tmp_path, monkeypatch):
     api = client(tmp_path, monkeypatch)
     book = Workbook()

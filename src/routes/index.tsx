@@ -46,7 +46,7 @@ function ConversationPage() {
   const [activeId, setActiveId] = useState(initialThread.id);
   const [hydrated, setHydrated] = useState(false);
   const [status, setStatus] = useState<AiStatus | null>(null);
-  const [consent, setConsent] = useState(false);
+  const [consentedDataset, setConsentedDataset] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -134,14 +134,13 @@ function ConversationPage() {
   const send = async (question: string) => {
     if (busy) return;
     const thread = active;
+    const consent = thread.dataset?.id === consentedDataset && status?.calls_enabled === true;
     const threadId = thread.id;
     addMessage(threadId, { role: "user", text: question });
     if (!thread.dataset) {
       addMessage(threadId, { role: "assistant", text: c.attachFirst });
       return;
     }
-    const authorized = consent || (status?.calls_enabled === true && window.confirm(locale === "ar" ? "هل توافق على إرسال أسئلتك وأسماء الأعمدة وملخصات البيانات إلى خدمة الذكاء الاصطناعي خلال هذه الجلسة؟" : "Allow AI processing of your questions, column names and data summaries for this session?"));
-    if (authorized) setConsent(true);
     setBusy(true);
     setError("");
     try {
@@ -155,8 +154,8 @@ function ConversationPage() {
           .filter((message) => message.role === "user")
           .slice(-3)
           .map((message) => message.text.slice(0, 200)),
-        consent_external_ai: authorized && status?.calls_enabled === true,
-        share_column_names: authorized,
+        consent_external_ai: consent,
+        share_column_names: consent,
       });
       addMessage(threadId, { role: "assistant", text: "", analysis: response });
       setThreads((current) =>
@@ -405,6 +404,18 @@ function ConversationPage() {
         </div>
         <div className="shrink-0 border-t border-border bg-background px-3 py-3 sm:px-6">
           <div className="mx-auto max-w-3xl space-y-2">
+            {status?.calls_enabled && active.dataset && (
+              <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={active.dataset.id === consentedDataset}
+                  onChange={(event) =>
+                    setConsentedDataset(event.target.checked ? (active.dataset?.id ?? null) : null)
+                  }
+                />
+                {c.consent}
+              </label>
+            )}
             <ChatComposer
               onSubmit={(message) => void send(message)}
               onFileSelected={(file) => void upload(file)}

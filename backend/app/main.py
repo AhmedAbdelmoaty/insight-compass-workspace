@@ -258,14 +258,28 @@ def _load_frame(path: Path, meta: dict, sheet: str | None) -> tuple[pd.DataFrame
         if sheet:
             raise ValueError("CSV files do not have sheets")
         try:
-            with (path / "original.csv").open("r", encoding="utf-8-sig", newline="") as source:
+            with (path / "original.csv").open("rb") as raw:
+                encoding = "utf-16" if raw.read(2) in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+            with (path / "original.csv").open("r", encoding=encoding, newline="") as source:
+                sample = source.read(64 * 1024)
+                source.seek(0)
+                candidates = [line for line in sample.splitlines()[:20] if line.strip()]
+                delimiter = ","
+                if candidates:
+                    # Report preambles need not use the same delimiter as the table.
+                    for index in range(min(6, len(candidates))):
+                        try:
+                            delimiter = csv.Sniffer().sniff("\n".join(candidates[index:]), delimiters=",;\t").delimiter
+                            break
+                        except csv.Error:
+                            continue
                 rows = []
-                for row in csv.reader(source):
+                for row in csv.reader(source, delimiter=delimiter):
                     rows.append(row)
                     if len(rows) > MAX_ROWS + 25 or len(rows) * max(len(row), 1) > MAX_CELLS:
                         raise ValueError("Dataset exceeds the row or cell limit")
         except (UnicodeError, csv.Error) as exc:
-            raise ValueError("CSV must be valid UTF-8 text") from exc
+            raise ValueError("Use a valid UTF-8 or UTF-16 CSV file with supported field sizes") from exc
         return _rows_to_frame(rows), None
     if sheet and sheet not in meta["sheets"]:
         raise ValueError("Sheet not found in workbook")
@@ -365,7 +379,7 @@ def health() -> dict:
 @app.post("/datasets", status_code=201)
 async def upload_dataset(file: Annotated[UploadFile, File()]) -> dict:
     name = "".join(char for char in Path(file.filename or "").name if char.isprintable())[:180]
-    suffix = Path(name).suffix.lower()
+    suffix = Path(file.filename or "").suffix.lower()
     if suffix not in {".csv", ".xlsx"}:
         raise HTTPException(415, "Only CSV and XLSX files are supported")
     dataset_id = str(uuid.uuid4())
@@ -385,8 +399,9 @@ async def upload_dataset(file: Annotated[UploadFile, File()]) -> dict:
         sheets = _validate_xlsx(target) if suffix == ".xlsx" else []
         meta = {"name": name, "format": suffix[1:], "sheets": sheets}
         frame, sheet = _load_frame(path, meta, None)
+        profile = _profile(dataset_id, name, sheets, frame, sheet)
         (path / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
-        return _profile(dataset_id, name, sheets, frame, sheet)
+        return profile
     except (ValueError, UnicodeError, csv.Error) as exc:
         raise HTTPException(422, str(exc)) from exc
     finally:
