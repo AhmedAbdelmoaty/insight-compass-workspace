@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 
 from google import genai
 from google.genai import errors, types
@@ -38,7 +41,7 @@ class GeminiProvider:
         )
         for attempt in range(3):
             try:
-                async with genai.Client(api_key=self._key, http_options=types.HttpOptions(timeout=30000)).aio as client:
+                async with genai.Client(api_key=self._key, http_options=types.HttpOptions(timeout=60000)).aio as client:
                     response = await client.models.generate_content(
                         model=request.model,
                         contents=json.dumps(context, ensure_ascii=False, allow_nan=False),
@@ -46,13 +49,14 @@ class GeminiProvider:
                     )
                 break
             except errors.APIError as exc:
+                logger.warning("Gemini attempt %s failed: HTTP %s", attempt + 1, exc.code)
                 if exc.code in {429, 500, 502, 503, 504} and attempt < 2:
-                    await asyncio.sleep(0.5 * 2**attempt)
+                    await asyncio.sleep(2 * 2**attempt)
                     continue
                 raise ProviderUnavailable(f"Gemini request failed (HTTP {exc.code})") from exc
             except (OSError, TimeoutError) as exc:
                 if attempt < 2:
-                    await asyncio.sleep(0.5 * 2**attempt)
+                    await asyncio.sleep(2 * 2**attempt)
                     continue
                 raise ProviderUnavailable("Gemini service is unavailable") from exc
             except Exception as exc:
