@@ -210,11 +210,11 @@ async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, pro
         return output
 
     output["provider_state"] = "configured"
-    aliases = {f"Field {index + 1}": name for index, name in enumerate(frame.columns)}
+    aliases = {str(name) if request.share_column_names else f"Field {index + 1}": name for index, name in enumerate(frame.columns)}
     reverse = {name: alias for alias, name in aliases.items()}
     try:
         if not request.steps and len(output["evidence"]) < 5:
-            context = build_private_context(request.question, output["evidence"][:2], output["knowledge"][:3], share_labels=False, business_context=request.business_context, previous_questions=request.previous_questions)
+            context = build_private_context(request.question, output["evidence"][:2], output["knowledge"][:3], share_labels=request.share_column_names, business_context=request.business_context, previous_questions=request.previous_questions)
             context["language"] = request.language
             if request.share_column_names:
                 context["column_names"] = aliases
@@ -236,7 +236,7 @@ async def execute_ai_workflow(frame: pd.DataFrame, request: WorkflowRequest, pro
                 output["clarification_questions"].append(proposal.clarification_question)
                 output["clarification_codes"].append("other")
 
-        context = build_private_context(request.question, output["evidence"], output["knowledge"][:3], share_labels=False, business_context=request.business_context, previous_questions=request.previous_questions)
+        context = build_private_context(request.question, output["evidence"], output["knowledge"][:3], share_labels=request.share_column_names, business_context=request.business_context, previous_questions=request.previous_questions)
         context["language"] = request.language
         if request.share_column_names:
             context["column_names"] = aliases
