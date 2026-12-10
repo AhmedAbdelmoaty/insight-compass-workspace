@@ -104,7 +104,6 @@ function ConversationPage() {
       [{ id, title: c.newAnalysis, dataset: null, messages: [] }, ...current].slice(0, 10),
     );
     setActiveId(id);
-    setConsent(false);
     setError("");
     setShowHistory(false);
   };
@@ -141,6 +140,8 @@ function ConversationPage() {
       addMessage(threadId, { role: "assistant", text: c.attachFirst });
       return;
     }
+    const authorized = consent || (status?.calls_enabled === true && window.confirm(locale === "ar" ? "هل توافق على إرسال أسئلتك وأسماء الأعمدة وملخصات البيانات إلى خدمة الذكاء الاصطناعي خلال هذه الجلسة؟" : "Allow AI processing of your questions, column names and data summaries for this session?"));
+    if (authorized) setConsent(true);
     setBusy(true);
     setError("");
     try {
@@ -154,9 +155,10 @@ function ConversationPage() {
           .filter((message) => message.role === "user")
           .slice(-3)
           .map((message) => message.text.slice(0, 200)),
-        consent_external_ai: consent && status?.calls_enabled === true,
+        consent_external_ai: authorized && status?.calls_enabled === true,
+        share_column_names: authorized,
       });
-      addMessage(threadId, { role: "assistant", text: c.assessment, analysis: response });
+      addMessage(threadId, { role: "assistant", text: "", analysis: response });
       setThreads((current) =>
         current.map((item) =>
           item.id === threadId && item.title === c.newAnalysis
@@ -169,7 +171,6 @@ function ConversationPage() {
       setError(cause instanceof Error ? cause.message : c.analysisFailed);
     } finally {
       setBusy(false);
-      setConsent(false);
     }
   };
   const previewCleaning = async (threadId: string, dataset: DatasetProfile) => {
@@ -404,16 +405,6 @@ function ConversationPage() {
         </div>
         <div className="shrink-0 border-t border-border bg-background px-3 py-3 sm:px-6">
           <div className="mx-auto max-w-3xl space-y-2">
-            {status?.calls_enabled && (
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={consent}
-                  onChange={(event) => setConsent(event.target.checked)}
-                />
-                {c.consent}
-              </label>
-            )}
             <ChatComposer
               onSubmit={(message) => void send(message)}
               onFileSelected={(file) => void upload(file)}
