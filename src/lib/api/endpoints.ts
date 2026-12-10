@@ -328,6 +328,7 @@ export const api = {
       business_context?: string | null;
       previous_questions?: string[];
       consent_external_ai?: boolean;
+      share_column_names?: boolean;
     },
   ) =>
     apiRequest<WorkflowResponse>(`/datasets/${encodeURIComponent(id)}/workflow`, {
