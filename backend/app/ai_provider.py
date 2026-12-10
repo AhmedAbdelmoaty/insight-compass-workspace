@@ -147,10 +147,6 @@ def validate_provider_reply(reply: ProviderReply, evidence_ids: set[str]) -> Pro
     for item in reply.interpretations:
         if not set(item.evidence_ids) <= evidence_ids:
             raise InvalidProviderResponse("Provider referenced evidence outside this analysis")
-        if re.search(r"\d", item.text):
-            raise InvalidProviderResponse("Provider interpretation contains an unverified number")
-    if any(re.search(r"\d", question) for question in reply.clarification_questions):
-        raise InvalidProviderResponse("Provider clarification contains an unverified number")
     return reply
 
 
@@ -174,8 +170,6 @@ async def propose_with_provider(provider: AnalysisProvider, request: ProviderReq
     try:
         proposal = await asyncio.wait_for(provider.propose_tool(request), timeout=timeout_seconds)
         validated = ToolProposal.model_validate(proposal)
-        if validated.clarification_question and re.search(r"\d", validated.clarification_question):
-            raise InvalidProviderResponse("AI tool clarification contains an unverified number")
         return validated
     except TimeoutError as exc:
         raise ProviderUnavailable("AI provider timed out") from exc
