@@ -59,3 +59,9 @@ Run locally from the repository root in separate PowerShell terminals: `& .\back
 
 - Added structured runtime modules for DAX filter context and safe division, Power Query profiling, Excel lookup and conditional sums, and outlier investigation. Each has operational questions, required inputs, method, assumptions, common mistake, tool mapping, source URL, and direct verification status. Existing project-specific guidance is labeled separately.
 - Retrieval now weights the user question, selected tools, and dataset column names; the bounded workflow uses that context. Focused retrieval/workflow tests and Ruff passed. No embedding service or new dependency was added.
+
+## Power BI assistant foundation
+
+- Replaced the placeholder with a bilingual page grounded in the uploaded table schema. It identifies numeric candidates, low-cardinality descriptive fields, parsed dates, missing-value checks, model cautions, and safe DAX templates for row count and a selected metric.
+- Guidance explicitly says that row grain, keys, additive meaning, relationships, filter context, and date table must be validated. The generated expressions are templates for a table named `FactData`; they were not executed in Power BI. No PBIX/PBIP/PBIR integration is claimed.
+- Focused schema/API tests passed; Ruff, TypeScript, targeted ESLint, and one production build passed. Visual acceptance is deferred.

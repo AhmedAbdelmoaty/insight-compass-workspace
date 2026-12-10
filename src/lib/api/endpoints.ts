@@ -112,6 +112,20 @@ export type InsightResponse = {
   method: string;
 };
 
+export type PowerBiGuidance = {
+  dataset_id: string;
+  sheet: string | null;
+  source_rows: number;
+  grain: string;
+  numeric_candidates: string[];
+  dimension_candidates: string[];
+  date_candidates: string[];
+  measures: { name: string; dax: string; status: string }[];
+  power_query_checks: { column: string; missing_count: number; action: string }[];
+  limitations: string[];
+  sources: string[];
+};
+
 export const api = {
   uploadDataset(file: File, onProgress?: (percent: number) => void): Promise<DatasetProfile> {
     if (!API_BASE_URL) return Promise.reject(new ApiError(0, "API base URL is not configured"));
@@ -192,5 +206,11 @@ export const api = {
       throw new ApiError(response.status, body?.detail ?? "Report generation failed");
     }
     return response.blob();
+  },
+  getPowerBiGuidance: (id: string, sheet?: string | null, metric?: string | null) => {
+    const query = new URLSearchParams();
+    if (sheet) query.set("sheet", sheet);
+    if (metric) query.set("metric", metric);
+    return apiRequest<PowerBiGuidance>(`/datasets/${encodeURIComponent(id)}/power-bi?${query}`);
   },
 };

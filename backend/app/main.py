@@ -32,6 +32,7 @@ from backend.app.analysis_tools import SCHEMAS, ToolError, run_tool
 from backend.app.excel_report import build_report
 from backend.app.insights import discover
 from backend.app.knowledge import retrieve
+from backend.app.power_bi import advise
 
 STORE_ROOT = Path(os.environ.get("ANALYST_DATA_DIR", Path(__file__).resolve().parents[1] / ".data"))
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -423,6 +424,17 @@ def create_analytical_report(dataset_id: str, request: ReportRequest) -> Streami
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="analyst-analysis.xlsx"'})
+
+
+@app.get("/datasets/{dataset_id}/power-bi")
+def power_bi_guidance(dataset_id: str, sheet: str | None = Query(default=None), metric: str | None = Query(default=None)) -> dict:
+    path, meta = _metadata(dataset_id)
+    try:
+        frame, chosen = _load_frame(path, meta, sheet)
+        result = advise(frame, metric)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"dataset_id": dataset_id, "sheet": chosen, **result}
 
 
 @app.get("/datasets/{dataset_id}/export.xlsx")

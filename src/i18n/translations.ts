@@ -249,6 +249,43 @@ export const translations = {
       fidelity:
         "Your original file is unchanged. Source formulas, macros, formatting, and unsupported workbook features are not copied.",
     },
+    powerBiPage: {
+      title: "Power BI modeling assistant",
+      intro:
+        "Schema-based suggestions for an imported table. No Power BI model or file is changed.",
+      noDataset: "Choose a dataset first.",
+      openDataset: "Open datasets",
+      failed: "Could not prepare the guidance.",
+      sheet: "Worksheet",
+      metric: "Metric for DAX template",
+      none: "None",
+      run: "Review schema",
+      running: "Reviewing…",
+      rows: "Source rows",
+      grain: "Confirm what one row represents.",
+      model: "Model starting point",
+      fact: "Treat this upload as a staging table. Validate row grain and keys before separating facts and dimensions.",
+      dims: "Possible descriptive fields",
+      dates: "Parsed dates",
+      relationships:
+        "Relationships need validated unique keys across tables; this single upload cannot prove cardinality.",
+      quality: "Power Query checks",
+      missing: "missing values",
+      noMissing: "No parsed missing values detected.",
+      powerQuery:
+        "Check profiling scope and column types before cleaning; Power Query may profile only a preview by default.",
+      measures: "DAX measure templates",
+      templateWarning:
+        "Replace FactData with the imported table name. Confirm that the chosen column is additive. These expressions were not run in Power BI.",
+      checks: "Before using in Power BI",
+      dateCheck: "Use a suitable complete date table for classic time intelligence.",
+      filterCheck: "Test measures under slicers and verify filter context.",
+      additiveCheck:
+        "Do not sum rates or percentages without numerator and denominator definitions.",
+      performanceCheck: "Minimize unnecessary bidirectional relationships and report visuals.",
+      limits:
+        "This is guidance from an uploaded schema, not a connected Power BI semantic model, PBIX, PBIP, or PBIR integration.",
+    },
     comingSoon: "This section is being prepared and will be available soon.",
   },
   ar: {
@@ -490,6 +527,41 @@ export const translations = {
       building: "جارٍ إنشاء المصنف…",
       fidelity:
         "ملفك الأصلي لم يتغير. لا تُنسخ الصيغ أو وحدات الماكرو أو التنسيق أو ميزات المصنف غير المدعومة.",
+    },
+    powerBiPage: {
+      title: "مساعد نمذجة Power BI",
+      intro: "اقتراحات مبنية على أعمدة الجدول المرفوع. لا تتغير أي ملفات أو نماذج Power BI.",
+      noDataset: "اختر مجموعة بيانات أولًا.",
+      openDataset: "فتح البيانات",
+      failed: "تعذر إعداد الإرشاد.",
+      sheet: "ورقة العمل",
+      metric: "المقياس لقالب DAX",
+      none: "بدون",
+      run: "راجع بنية البيانات",
+      running: "جارٍ الفحص…",
+      rows: "صفوف المصدر",
+      grain: "تحقق مما يمثله الصف الواحد.",
+      model: "بداية نموذج البيانات",
+      fact: "تعامل مع الملف كجدول تمهيدي. تحقق من مستوى الصف والمفاتيح قبل فصل الحقائق والأبعاد.",
+      dims: "حقول وصفية محتملة",
+      dates: "تواريخ مقروءة",
+      relationships:
+        "تحتاج العلاقات إلى مفاتيح فريدة متحقق منها بين الجداول؛ لا يمكن لملف واحد إثبات نوع العلاقة.",
+      quality: "فحوص Power Query",
+      missing: "قيمة مفقودة",
+      noMissing: "لم تُرصد قيم مفقودة بعد القراءة.",
+      powerQuery:
+        "تحقق من نطاق الفحص وأنواع الأعمدة قبل التنظيف؛ قد يفحص Power Query عينة افتراضيًا.",
+      measures: "قوالب مقاييس DAX",
+      templateWarning:
+        "استبدل FactData باسم الجدول المستورد. تحقق أن جمع العمود مناسب. لم تُنفذ هذه التعبيرات في Power BI.",
+      checks: "قبل الاستخدام في Power BI",
+      dateCheck: "استخدم جدول تواريخ مكتملًا مناسبًا لدوال الزمن التقليدية.",
+      filterCheck: "اختبر المقاييس مع المرشحات وتحقق من سياق التصفية.",
+      additiveCheck: "لا تجمع المعدلات والنسب دون تعريف البسط والمقام.",
+      performanceCheck: "قلل العلاقات ثنائية الاتجاه والمرئيات غير الضرورية.",
+      limits:
+        "هذه إرشادات من بنية ملف مرفوع وليست اتصالًا بنموذج Power BI أو ملفات PBIX أو PBIP أو PBIR.",
     },
     comingSoon: "هذا القسم قيد الإعداد وسيتوفر قريبًا.",
   },
